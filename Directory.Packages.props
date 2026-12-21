@@ -1,0 +1,19 @@
+<Project>
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Agent Framework: versões fixas, atualizar em conjunto. -->
+    <PackageVersion Include="Microsoft.Agents.AI" Version="1.29.0" />
+    <PackageVersion Include="Microsoft.Agents.AI.Workflows" Version="1.29.0" />
+    <PackageVersion Include="Microsoft.Extensions.AI.Abstractions" Version="11.0.1" />
+    <!-- SDK oficial da Anthropic. Expõe o Claude como IChatClient (AsIChatClient). -->
+    <PackageVersion Include="Anthropic" Version="13.23.0" />
+    <!-- EF Core 11 exige net11.0; em net10.0 a linha correta é a 10.x. -->
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.Extensions.Hosting" Version="11.0.1" />
+    <PackageVersion Include="Microsoft.Extensions.Options.ConfigurationExtensions" Version="11.0.1" />
+    <PackageVersion Include="Spectre.Console" Version="0.57.2" />
+  </ItemGroup>
+</Project>

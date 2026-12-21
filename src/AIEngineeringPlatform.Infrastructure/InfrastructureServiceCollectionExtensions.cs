@@ -1,0 +1,84 @@
+using AIEngineeringPlatform.Core.Configuration;
+using AIEngineeringPlatform.Core.Executions;
+using AIEngineeringPlatform.Core.FeatureDelivery;
+using AIEngineeringPlatform.Infrastructure.AI;
+using AIEngineeringPlatform.Infrastructure.AI.Claude;
+using AIEngineeringPlatform.Infrastructure.AI.Demo;
+using AIEngineeringPlatform.Core.Integrations;
+using AIEngineeringPlatform.Infrastructure.Integrations.GitHub;
+using AIEngineeringPlatform.Infrastructure.Integrations.Jira;
+using AIEngineeringPlatform.Infrastructure.Persistence;
+using AIEngineeringPlatform.Core.Workspaces;
+using AIEngineeringPlatform.Infrastructure.Projects;
+using AIEngineeringPlatform.Infrastructure.Workspaces;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+
+namespace AIEngineeringPlatform.Infrastructure;
+
+public static class InfrastructureServiceCollectionExtensions
+{
+    public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration)
+    {
+        AddPersistence(services, configuration);
+        AddAiProviders(services, configuration);
+
+        services.Configure<SquadOptions>(configuration.GetSection(SquadOptions.SectionName));
+        services.AddSingleton<IProjectContextLoader, ProjectContextLoader>();
+        services.AddSingleton<IWorkspaceManager, GitWorkspaceManager>();
+        services.AddSingleton<ICommandRunner, ShellCommandRunner>();
+
+        // Integrações: a configuração só é exigida quando a execução usa um card ou abre um PR.
+        services.Configure<JiraOptions>(configuration.GetSection(JiraOptions.SectionName));
+        services.Configure<GitHubOptions>(configuration.GetSection(GitHubOptions.SectionName));
+        services.AddSingleton<IWorkItemTracker, JiraWorkItemTracker>();
+        services.AddSingleton<IPullRequestPublisher, GitHubPullRequestPublisher>();
+        return services;
+    }
+
+    /// <summary>Valida a configuração dos provedores e aplica as migrations pendentes.</summary>
+    public static async Task InitializeInfrastructureAsync(
+        this IServiceProvider services, CancellationToken cancellationToken = default)
+    {
+        services.GetRequiredService<AgentProviderResolver>();
+
+        var databasePath = services.GetRequiredService<IOptions<PersistenceOptions>>().Value.ResolveDatabasePath();
+        Directory.CreateDirectory(Path.GetDirectoryName(databasePath)!);
+
+        await using var scope = services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<PlatformDbContext>().Database.MigrateAsync(cancellationToken);
+    }
+
+    private static void AddPersistence(IServiceCollection services, IConfiguration configuration)
+    {
+        services.Configure<PersistenceOptions>(configuration.GetSection(PersistenceOptions.SectionName));
+        services.AddDbContext<PlatformDbContext>((provider, options) =>
+        {
+            var persistence = provider.GetRequiredService<IOptions<PersistenceOptions>>().Value;
+            options.UseSqlite($"Data Source={persistence.ResolveDatabasePath()}");
+        });
+        services.AddScoped<IExecutionRepository, ExecutionRepository>();
+    }
+
+    private static void AddAiProviders(IServiceCollection services, IConfiguration configuration)
+    {
+        services.Configure<AiOptions>(configuration.GetSection(AiOptions.SectionName));
+        services.Configure<DemoOptions>(configuration.GetSection(DemoOptions.SectionName));
+        services.Configure<AnthropicOptions>(configuration.GetSection(AnthropicOptions.SectionName));
+
+        // Novos provedores (Foundry, MuleSoft AI Gateway) entram aqui.
+        services.AddSingleton<IAiProvider, DemoProvider>();
+        services.AddSingleton<IAiProvider, AnthropicProvider>();
+        services.AddSingleton<AgentProviderResolver>();
+
+        foreach (var agentId in AgentIds.All)
+        {
+            services.AddKeyedSingleton(
+                agentId, (provider, _) => provider.GetRequiredService<AgentProviderResolver>().CreateChatClient(agentId));
+            services.AddKeyedSingleton(
+                agentId, (provider, _) => provider.GetRequiredService<AgentProviderResolver>().GetInfo(agentId));
+        }
+    }
+}

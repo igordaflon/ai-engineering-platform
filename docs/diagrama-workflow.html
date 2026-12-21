@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Workflow da squad de IA</title>
+<meta name="claude:search" content="Diagrama do workflow de uma plataforma de agentes de IA: um card do Jira passa por cinco agentes, por build e testes reais e por uma rodada de correção, e vira um pull request. Um segundo diagrama mostra o caminho de cada chamada ao modelo, hoje direto na API da Anthropic e na proposta via MuleSoft AI Gateway, com uma tabela do que muda. Inclui arquitetura do código e ferramentas de cada agente.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600;700&family=Sofia+Sans+Condensed:wght@800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#120d0b);--ink:light-dark(#111,#f4ede9);--mut:light-dark(#5a5a5a,#b5a69e);--acc:#ff4a1c;--dk:#160804;--lane:light-dark(#f4f4f3,#1d1512);--ext:light-dark(#e2e2df,#3b2d27);--rule:light-dark(#dcdcd8,#3a2c26)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Instrument Sans",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2,.num{font-family:"Sofia Sans Condensed","Arial Narrow",sans-serif;font-weight:800;line-height:1.05;margin:0}
+h1{font-size:clamp(34px,5vw,52px);max-width:20ch}
+h2{font-size:clamp(26px,3.2vw,36px);margin-bottom:18px;max-width:28ch}
+h3{font-size:17px;margin:0 0 6px}
+p{margin:0 0 12px;max-width:68ch}
+header{background:var(--acc);color:var(--dk)}
+header p{font-size:18px;margin-top:14px;max-width:62ch}
+nav{display:flex;flex-wrap:wrap;gap:8px 20px;margin-top:18px}
+nav a{color:var(--dk);font-weight:600;text-underline-offset:3px}
+.scroll{overflow-x:auto}
+figure{margin:0}
+#flow{display:block;width:100%;min-width:1040px;height:auto}
+#arch{display:block;width:100%;min-width:520px;max-width:720px;height:auto}
+figcaption{color:var(--mut);font-size:15px;margin-top:14px;max-width:80ch}
+svg text{font-family:inherit}
+.t{font-size:13px;font-weight:700;text-anchor:middle;fill:var(--ink)}
+.s{font-size:11.5px;text-anchor:middle;fill:var(--ink)}
+.a rect{fill:var(--acc)}.a text{fill:var(--dk)}
+.p rect{fill:var(--bg);stroke:var(--ink);stroke-width:2}
+.e rect{fill:var(--ext)}
+.ln{fill:var(--lane)}
+.lt{font-size:12px;font-weight:600;fill:var(--mut)}
+.ar{fill:none;stroke:var(--ink);stroke-width:1.6}
+.ah{fill:var(--ink)}
+.rg{fill:none;stroke:var(--acc);stroke-width:1.6;stroke-dasharray:6 4}
+.lb{font-size:11.5px;font-style:italic;fill:var(--ink)}
+.dash{stroke-dasharray:5 4}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:20px;border-top:6px solid var(--ink);padding-top:20px}
+.num{font-size:clamp(56px,8vw,88px);color:var(--acc)}
+.figs p{margin:4px 0 0;font-weight:600}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:28px 48px}
+ul.g{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:0 48px}
+ul.g li{border-top:1px solid var(--rule);padding:14px 0}
+ul.g b{display:block}
+code{font-size:.92em;overflow-wrap:anywhere}
+table{border-collapse:collapse;width:100%;max-width:720px}
+th,td{text-align:left;padding:10px 12px 10px 0;border-bottom:1px solid var(--rule)}
+th{font-size:14px;color:var(--mut);font-weight:600}
+td.y{color:var(--acc);font-weight:700}
+td.n{color:var(--mut)}
+.src{border-top:6px solid var(--ink);padding-top:14px}
+.alt{background:var(--lane)}
+pre{overflow-x:auto;background:var(--ext);padding:14px 16px;border-radius:8px;margin:0 0 14px;font-size:14px}
+.cp{font:inherit;font-weight:600;min-height:44px;padding:0 18px;border:2px solid var(--ink);background:var(--bg);color:var(--ink);border-radius:8px;cursor:pointer;margin-bottom:10px}
+.cp:focus-visible,nav a:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+#gw{display:block;width:100%;min-width:940px;height:auto}
+.n rect{fill:var(--bg);stroke:var(--acc);stroke-width:2.5;stroke-dasharray:7 4}
+.g rect{fill:var(--ink)}.g text{fill:var(--bg)}
+.o rect{fill:none;stroke:var(--mut);stroke-width:1.5;stroke-dasharray:5 4}
+.hd{font-family:"Sofia Sans Condensed","Arial Narrow",sans-serif;font-weight:800;font-size:20px;fill:var(--ink)}
+.hd.x{fill:var(--acc)}
+.bd{stroke:var(--mut);stroke-width:1.2;stroke-dasharray:3 4}
+.tc{color:var(--acc);font-weight:700}
+table.cmp{max-width:none}
+table.cmp td:first-child{font-weight:700;width:18%}
+ol.st{padding-left:1.4em;margin:0}
+ol.st li{padding:8px 0;border-top:1px solid var(--rule)}
+ol.st li::marker{font-weight:800;color:var(--acc)}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start;width:auto!important}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut);font-weight:600}.stack td:empty{display:none}}
+</style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band">
+  <div class="wrap">
+    <h1>Do card no Jira ao pull request, com o time decidindo no fim</h1>
+    <p>Cinco agentes de IA trabalham numa cópia isolada do repositório. A plataforma confere build e testes de verdade, publica o PR e move o card. Nenhum agente tem credencial ou acesso ao git.</p>
+    <nav class="scroll" aria-label="Seções">
+      <a href="#fluxo">Fluxo</a><a href="#gateway">AI Gateway</a><a href="#mudancas">O que muda</a><a href="#garantias">Garantias</a><a href="#contexto">Contexto do projeto</a><a href="#ferramentas">Ferramentas</a><a href="#arquitetura">Arquitetura</a><a href="#rodar">Como rodar</a>
+    </nav>
+  </div>
+</header>
+
+<section class="band" id="fluxo">
+  <div class="wrap">
+    <figure>
+      <div class="scroll">
+        <svg id="flow" viewBox="0 0 1310 530" role="img" aria-label="Fluxo Software Feature Delivery: o card do Jira passa pelo pré-voo e pela cópia isolada do repositório; os agentes Requirements, Architecture, Developer e QA trabalham em sequência; a plataforma roda build e testes; o Code Reviewer analisa o diff; se pedir ajustes, há uma única rodada de correção; a plataforma faz commit, push, abre o PR e move o card; o time valida e faz o merge."></svg>
+      </div>
+      <figcaption>Cada agente recebe a demanda e os resultados de todas as etapas anteriores. Build ou teste falhando não para o fluxo: vira achado Critical na revisão, o que leva à correção. Se o parecer final ainda for “Requer ajustes”, o PR abre como rascunho. Sem <code>--repo</code>, os agentes só propõem, e não há verificação, commit nem PR.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap figs">
+    <div><div class="num">5</div><p>agentes especializados, em sequência</p></div>
+    <div><div class="num">1</div><p>rodada de correção, no máximo</p></div>
+    <div><div class="num">0</div><p>credenciais nas mãos dos agentes</p></div>
+    <div><div class="num">80</div><p>chamadas de ferramenta por etapa, no máximo</p></div>
+  </div>
+</section>
+
+<section class="band alt" id="gateway">
+  <div class="wrap">
+    <h2>O AI Gateway entra num único ponto: o provedor de IA, abaixo dos agentes</h2>
+    <p>Hoje cada agente chama a API da Anthropic pelo SDK oficial, com a chave na máquina de quem roda a squad. Com o MuleSoft AI Gateway, um provedor novo chama o gateway no formato OpenAI, e a chave da Anthropic fica só no gateway. Agentes, workflow e ferramentas não mudam. A troca é feita na configuração, um agente por vez.</p>
+    <figure>
+      <div class="scroll">
+        <svg id="gw" viewBox="0 0 1200 1010" role="img" aria-label="Caminho de uma chamada ao modelo. As etapas de agente passam pelo AgentStepExecutor, pelo ChatClientAgent com o loop de ferramentas e pelo AgentProviderResolver, que escolhe o provedor por agente. Hoje: AnthropicProvider, UsageCostChatClient, PromptCachingChatClient e o SDK da Anthropic chamam api.anthropic.com com a chave da API. Proposta: um MuleSoftGatewayProvider novo, com OpenAIClient e cabeçalhos client_id e client_secret, chama o MuleSoft AI Gateway, que chama o Claude com a chave guardada no gateway."></svg>
+      </div>
+      <figcaption>Só as etapas de agente chamam o modelo. Verificação, commit e publicação são da plataforma e não passam pelo gateway. As ferramentas rodam na máquina, mas o que elas leem (código, saída de build e testes) volta ao modelo na conversa e, portanto, passa pelo gateway.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="band" id="mudancas">
+  <div class="wrap">
+    <h2>O que muda na chamada, e o que confirmar com a equipe do gateway</h2>
+    <div class="scroll">
+      <table class="cmp stack">
+        <thead><tr><th>Aspecto</th><th>Hoje: Anthropic direto</th><th>Com o MuleSoft AI Gateway</th></tr></thead>
+        <tbody>
+          <tr><td>Endpoint</td><td><code>api.anthropic.com</code>, Messages API</td><td>Endereço do gateway, <code>/chat/completions</code> no formato OpenAI</td></tr>
+          <tr><td>Cliente no código</td><td><code>AnthropicClient</code>, SDK oficial</td><td><code>OpenAIClient</code>, pacote <code>Microsoft.Extensions.AI.OpenAI</code></td></tr>
+          <tr><td>Credencial na máquina</td><td>Chave da API da Anthropic (User Secrets, variável ou <code>ant auth login</code>)</td><td><code>client_id</code> e <code>client_secret</code> do gateway. A chave da Anthropic fica só no gateway</td></tr>
+          <tr><td>Saída estruturada</td><td>JSON Schema do contrato de cada agente</td><td><code>response_format</code> com JSON Schema. <span class="tc">A confirmar</span> se está habilitado: os agentes dependem dele</td></tr>
+          <tr><td>Ferramentas</td><td>Tool calling nativo do SDK</td><td><code>tools</code> e <code>tool_calls</code> no formato OpenAI. <span class="tc">A confirmar</span> que o gateway repassa os dois</td></tr>
+          <tr><td>Prompt caching</td><td><code>cache_control</code> em toda chamada: o prefixo repetido sai a cerca de 10% do preço</td><td><code>cache_control</code> é da API da Anthropic. <span class="tc">A confirmar</span> se o gateway repassa. Sem cache, o custo do loop de ferramentas sobe bastante</td></tr>
+          <tr><td>Contingência de recusa</td><td><code>BetaRefusalFallbackHandler</code> do SDK repete a chamada em outro modelo</td><td>Não existe no <code>OpenAIClient</code>. Vira política do gateway ou deixa de existir</td></tr>
+          <tr><td>Custo estimado</td><td>Calculado por chamada com <code>AI:Anthropic:Pricing</code> e comentado no card</td><td>Mesmo cálculo, se o gateway devolver o <code>usage</code>. Tokens de cache <span class="tc">a confirmar</span></td></tr>
+          <tr><td>Governança</td><td>Uso visto no Claude Console, por chave</td><td>Acesso, cotas e auditoria centralizados no gateway</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="cols" style="margin-top:36px">
+      <div class="src">
+        <h3>O que não muda</h3>
+        <p>Os cinco agentes e as instruções. O workflow, a verificação e a rodada de correção. As ferramentas e seus limites. Os contratos e a validação estrita das respostas. O histórico no SQLite, que registra o provedor e o modelo de cada etapa, e o provedor Demo.</p>
+      </div>
+      <div class="src">
+        <h3>Passos para ligar o gateway</h3>
+        <ol class="st">
+          <li>Confirmar com a equipe do gateway: JSON Schema em <code>response_format</code>, tool calling, modelos Claude expostos e repasse de cache.</li>
+          <li>Criar o <code>MuleSoftGatewayProvider</code> em Infrastructure, com <code>OpenAIClient</code> e a política de cabeçalhos, e registrá-lo em <code>AddAiProviders</code>.</li>
+          <li>Criar a seção de configuração: endpoint e modelo padrão. <code>client_id</code> e <code>client_secret</code> vão em User Secrets.</li>
+          <li>Migrar um agente por vez, por exemplo <code>AI:Agents:Requirements:Provider = MuleSoft</code>.</li>
+          <li>Rodar o mesmo card pelos dois caminhos e comparar respostas, tokens e custo com <code>show --json</code>.</li>
+        </ol>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band alt" id="garantias">
+  <div class="wrap">
+    <h2>O que sai da máquina é decidido pela plataforma, não pelo modelo</h2>
+    <ul class="g">
+      <li><b>O repositório original nunca é alterado</b>Cada execução trabalha num clone próprio, na branch <code>squad/KAN-12-resumo-id</code>. A cópia fica para inspeção.</li>
+      <li><b>Agentes não têm credenciais</b>Push, PR e Jira são feitos pela plataforma. Nenhum agente lê <code>.git</code> ou altera <code>.squad</code>.</li>
+      <li><b>Comandos só pelo nome</b><code>build</code>, <code>test</code>, <code>lint</code> e <code>format</code>, declarados no perfil ou na constitution. O agente nunca escreve a linha de comando.</li>
+      <li><b>Verificação real, não relato</b>A plataforma roda build e testes antes da revisão. O revisor decide com o estado real do código.</li>
+      <li><b>Custo e duração previsíveis</b>Uma rodada de correção no máximo. Depois dela, a decisão é humana, seja qual for o parecer.</li>
+      <li><b>Pré-voo antes de gastar tokens</b>Token do GitHub, acesso ao repositório e transição do card são conferidos em segundos, antes da squad começar.</li>
+      <li><b>Rastreabilidade de ponta a ponta</b>Requisitos ganham IDs (RF-01, RNF-01, RN-01), citados pela arquitetura, pela implementação e pelos testes. QA e revisor conferem cada critério de aceite do card.</li>
+      <li><b>Consumo visível no card</b>O comentário traz o link do PR, custo estimado, tokens (com cache), modelo, duração e consumo por etapa.</li>
+    </ul>
+  </div>
+</section>
+
+<section class="band" id="contexto">
+  <div class="wrap">
+    <h2>A squad não é de uma stack: o projeto ensina como trabalhar nele</h2>
+    <div class="cols">
+      <div class="src">
+        <h3>Constitution, mantida pelo time do projeto</h3>
+        <p>Fica em <code>.squad/constitution.md</code> no repositório alvo. Domínio, arquitetura, convenções, proibições e definição de pronto. Pode trocar os comandos do perfil, um a um.</p>
+      </div>
+      <div class="src">
+        <h3>Perfil de stack, mantido pela plataforma</h3>
+        <p>Fica em <code>profiles/&lt;stack&gt;.md</code>. Comandos de build e teste, idiomas da stack e checklist de revisão. Escolhido por <code>stack:</code> na constitution ou deduzido pelos arquivos.</p>
+      </div>
+    </div>
+    <p style="margin-top:20px"><b>Precedência:</b> constitution, depois perfil de stack, depois as instruções base de cada agente.</p>
+  </div>
+</section>
+
+<section class="band alt" id="ferramentas">
+  <div class="wrap">
+    <h2>Cada agente recebe só as ferramentas do seu papel</h2>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>Agente</th><th>Lê</th><th>Escreve</th><th>Roda comandos</th><th>Vê o diff</th></tr></thead>
+        <tbody id="tools"></tbody>
+      </table>
+    </div>
+    <p style="margin-top:16px">Todo caminho é resolvido dentro da cópia de trabalho; um caminho que sai dela é recusado.</p>
+  </div>
+</section>
+
+<section class="band" id="arquitetura">
+  <div class="wrap">
+    <h2>Agentes e infraestrutura só se encontram na injeção de dependência</h2>
+    <figure>
+      <div class="scroll">
+        <svg id="arch" viewBox="0 0 640 310" role="img" aria-label="Camadas do código: a CLI depende de Agents e de Infrastructure; os dois dependem de Core e não se referenciam, encontrando-se apenas pelo IChatClient na injeção de dependência.">
+          <defs><marker id="ah2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0L10,5L0,10z"/></marker></defs>
+          <g class="p"><rect x="230" y="10" width="180" height="58" rx="8"/><text class="t" x="320" y="35">Cli</text><text class="s" x="320" y="53">menu, comandos, composição</text></g>
+          <g class="a"><rect x="30" y="122" width="210" height="58" rx="8"/><text class="t" x="135" y="147">Agents</text><text class="s" x="135" y="165">5 agentes, workflow, ferramentas</text></g>
+          <g class="e"><rect x="400" y="122" width="210" height="58" rx="8"/><text class="t" x="505" y="147">Infrastructure</text><text class="s" x="505" y="165">Claude, Demo, git, SQLite, Jira, GitHub</text></g>
+          <g class="p"><rect x="230" y="242" width="180" height="58" rx="8"/><text class="t" x="320" y="267">Core</text><text class="s" x="320" y="285">contratos, sem pacotes externos</text></g>
+          <path class="ar" d="M270,68V95H135V120" marker-end="url(#ah2)"/>
+          <path class="ar" d="M370,68V95H505V120" marker-end="url(#ah2)"/>
+          <path class="ar" d="M135,180V210H270V240" marker-end="url(#ah2)"/>
+          <path class="ar" d="M505,180V210H370V240" marker-end="url(#ah2)"/>
+          <line class="ar dash" x1="246" y1="151" x2="394" y2="151"/>
+          <text class="lb" x="320" y="143" text-anchor="middle">IChatClient via DI</text>
+          <text class="lb" x="150" y="89">depende de</text>
+        </svg>
+      </div>
+      <figcaption>.NET 10 com Microsoft Agent Framework: <code>ChatClientAgent</code> para os agentes, <code>WorkflowBuilder</code> para a ordem das etapas e uma aresta condicional para a rodada de correção. Trocar o provedor de IA (Demo, Anthropic ou, na proposta, o MuleSoft AI Gateway, por agente) não toca nos agentes: o provedor do gateway entra em Infrastructure, ao lado do AnthropicProvider. Execuções e etapas ficam gravadas em SQLite.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="band alt" id="rodar">
+  <div class="wrap">
+    <h2>Uma linha de comando dispara o fluxo inteiro</h2>
+    <button class="cp" type="button" id="cp">Copiar comando</button>
+    <pre id="cmd">dotnet run --project src/AIEngineeringPlatform.Cli -- new --jira KAN-12 --repo https://github.com/dono/repo.git</pre>
+    <p>Sem <code>--jira</code>, a demanda vai entre aspas: <code>new "demanda" --repo pasta --pr</code>. O provedor padrão é o <b>Demo</b>, com respostas simuladas e sem custo; para usar o Claude, defina <code>AI__DefaultProvider=Anthropic</code>. <code>history</code> e <code>show</code> mostram o que cada agente recebeu e produziu.</p>
+  </div>
+</section>
+
+<script>
+{
+const P=108,W=98,H=72,X=i=>12+i*P,R=i=>X(i)+W,M=i=>X(i)+W+5,Y=[70,200,330],BY=[34,164,294];
+const lanes=[[0,'Fora da máquina: Jira, GitHub e o time'],[130,'Plataforma: código, sem modelo de IA'],[260,'Agentes de IA: Claude (direto ou via AI Gateway) ou o simulador Demo']];
+const B=[
+ [0,0,'e','Card no Jira','ou demanda','pela CLI'],
+ [1,1,'p','Pré-voo','token GitHub','e card Jira'],
+ [2,1,'p','Cópia isolada','clone + branch','+ constitution'],
+ [3,2,'a','Requirements','requisitos','RF · RNF · RN'],
+ [4,2,'a','Architecture','desenho','lê o código'],
+ [5,2,'a','Developer','implementa','lê, edita, roda'],
+ [6,2,'a','QA','escreve e roda','os testes'],
+ [7,1,'p','Verificação','build + testes','reais'],
+ [8,2,'a','Code Reviewer','lê o diff e','os critérios'],
+ [9,1,'p','Publicação','commit, push,','abre o PR'],
+ [10,0,'e','PR + card','PR no GitHub','Jira: validação'],
+ [11,0,'e','Time','valida o PR','e faz o merge']
+];
+const LB=[[6,'a','Developer','corrige achados'],[7,'p','Verificação','final'],[8,'a','Revisão final','confere achados']];
+const box=(x,y,h,k,t)=>`<g class="${k}"><rect x="${x}" y="${y}" width="${W}" height="${h}" rx="8"/>`+t.map((s,n)=>`<text x="${x+W/2}" y="${y+25+n*17}" class="${n?'s':'t'}">${s}</text>`).join('')+'</g>';
+const ar=d=>`<path class="ar" d="${d}" marker-end="url(#ah)"/>`;
+const step=(i,li,j,lj)=>li===lj?`M${R(i)},${Y[li]}H${X(j)-2}`:`M${R(i)},${Y[li]}H${M(i)}V${Y[lj]}H${X(j)-2}`;
+const seq=[[0,0,1,1],[1,1,2,1],[2,1,3,2],[3,2,4,2],[4,2,5,2],[5,2,6,2],[6,2,7,1],[7,1,8,2],[8,2,9,1],[9,1,10,0],[10,0,11,0]];
+let s='<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0L10,5L0,10z"/></marker></defs>';
+s+=lanes.map(([y,t])=>`<rect class="ln" x="0" y="${y}" width="1310" height="120"/><text class="lt" x="12" y="${y+20}">${t}</text>`).join('');
+s+=`<rect class="rg" x="${X(6)-10}" y="416" width="${R(8)-X(6)+20}" height="104" rx="10"/><text class="lt" x="${R(8)}" y="436" text-anchor="end">Rodada de correção, no máximo uma</text>`;
+s+=seq.map(q=>ar(step(...q))).join('');
+s+=ar(`M${X(8)+49},${BY[2]+H}V398H${X(6)+49}V444`);
+s+=ar(`M${R(6)},476H${X(7)-2}`)+ar(`M${R(7)},476H${X(8)-2}`);
+s+=ar(`M${R(8)},476H${X(9)+70}V238`);
+s+=`<text class="lb" x="${X(7)+49}" y="392" text-anchor="middle">requer ajustes</text>`;
+s+=`<text class="lb" x="${X(9)+4}" y="322">aprovado</text>`;
+s+=`<text class="lb" x="${X(9)+76}" y="440">parecer final</text>`;
+s+=`<text class="lb" x="${X(10)+4}" y="150">push, PR e card</text>`;
+s+=B.map(([c,l,k,...t])=>box(X(c),BY[l],H,k,t)).join('');
+s+=LB.map(([c,k,...t])=>box(X(c),446,60,k,t)).join('');
+document.getElementById('flow').innerHTML=s;
+
+const bx=(x,y,w,h,k,t)=>{const b=y+(h-(t.length-1)*17)/2+5;return `<g class="${k}"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="8"/>`+t.map((v,n)=>`<text x="${x+w/2}" y="${b+n*17}" class="${n?'s':'t'}">${v}</text>`).join('')+'</g>'};
+const C=484,Q=76;
+const D=[
+ [40,20,720,64,'a',['Etapas com IA','Requirements, Architecture, Developer, QA, Code Reviewer e a correção']],
+ [40,120,720,64,'p',['AgentStepExecutor','envia o contexto em JSON e o JSON Schema do contrato, e valida a resposta']],
+ [40,220,720,64,'p',['ChatClientAgent + FunctionInvokingChatClient','Microsoft Agent Framework: loop de ferramentas, até 80 voltas por etapa']],
+ [840,216,320,72,'p',['WorkspaceTools','ler, buscar, escrever, run_command, diff','rodam na máquina, nunca no modelo']],
+ [40,320,720,64,'p',['AgentProviderResolver','AI:Agents:&lt;agente&gt;:Provider escolhe o caminho de cada agente']],
+ [40,C,260,72,'p',['DemoChatClient','respostas simuladas','sem rede e sem custo']],
+ [340,C,380,56,'p',['AnthropicProvider','um AnthropicClient atende todos os agentes']],
+ [340,C+Q,380,56,'p',['UsageCostChatClient','custo por chamada, tabela AI:Anthropic:Pricing']],
+ [340,C+2*Q,380,56,'p',['PromptCachingChatClient','cache_control em toda chamada']],
+ [340,C+3*Q,380,56,'p',['AnthropicClient, SDK oficial','fallback de recusa; chave da API na máquina']],
+ [340,820,380,56,'e',['api.anthropic.com','Messages API, modelos Claude']],
+ [780,C,380,56,'n',['MuleSoftGatewayProvider (novo)','IAiProvider, registrado em AddAiProviders']],
+ [780,C+Q,380,56,'p',['UsageCostChatClient (reaproveitado)','lê o usage devolvido pelo gateway']],
+ [780,C+2*Q,380,56,'n',['OpenAIClient (novo)','Microsoft.Extensions.AI.OpenAI; Endpoint = gateway']],
+ [780,C+3*Q,380,56,'n',['Política no pipeline HTTP (nova)','cabeçalhos client_id e client_secret']],
+ [780,820,380,72,'g',['MuleSoft AI Gateway','formato OpenAI: /chat/completions','acesso, cotas e auditoria centralizados']],
+ [780,932,240,56,'e',['Anthropic, modelos Claude','chave da API fica no gateway']],
+ [1040,932,120,56,'o',['Outros modelos','opcional']]
+];
+let g='<defs><marker id="ah3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0L10,5L0,10z"/></marker></defs>';
+const ga=(d,x='')=>`<path class="ar" d="${d}" marker-end="url(#ah3)"${x}/>`;
+const lb=(x,y,t,a='start')=>`<text class="lb" x="${x}" y="${y}" text-anchor="${a}">${t}</text>`;
+g+=`<line class="bd" x1="0" y1="796" x2="1200" y2="796"/><text class="lt" x="12" y="788">Na máquina: processo da CLI</text><text class="lt" x="12" y="814">Fora da máquina</text>`;
+g+=ga('M400,84V118')+lb(408,106,'contexto acumulado');
+g+=ga('M400,184V218')+lb(408,206,'RunAsync&lt;T&gt; com as ferramentas da etapa');
+g+=ga('M400,284V318')+lb(408,306,'IChatClient do agente');
+g+=`<path class="ar" d="M762,252H838" marker-start="url(#ah3)" marker-end="url(#ah3)"/>`+lb(800,244,'ferramentas','middle');
+g+='<path class="ar" d="M400,384V410M270,410H1130"/>'+ga('M270,410V482')+ga('M690,410V482')+ga('M1130,410V482');
+g+=`<text class="hd" x="40" y="446">Demo</text><text class="lt" x="40" y="468">Provider = Demo</text>`;
+g+=`<text class="hd" x="340" y="446">Hoje: Anthropic direto</text><text class="lt" x="340" y="468">Provider = Anthropic</text>`;
+g+=`<text class="hd x" x="780" y="446">Proposta: via MuleSoft AI Gateway</text><text class="lt" x="780" y="468">Provider = MuleSoft</text>`;
+for(const x of[530,970])for(let i=0;i<3;i++)g+=ga(`M${x},${C+i*Q+56}V${C+(i+1)*Q-2}`);
+g+=ga(`M530,${C+3*Q+56}V818`)+lb(538,812,'HTTPS, x-api-key');
+g+=ga(`M970,${C+3*Q+56}V818`)+lb(978,812,'HTTPS, client_id e client_secret');
+g+=ga('M970,892V910H900V930')+ga('M970,910H1100V930',' stroke-dasharray="5 4"');
+const LG=[['a','Agente de IA'],['p','Código da plataforma'],['n','Novo na proposta'],['g','MuleSoft AI Gateway'],['e','Serviço externo']];
+g+=LG.map(([k,t],i)=>`<g class="${k}"><rect x="40" y="${850+i*28}" width="22" height="16" rx="3"/></g><text class="lt" x="72" y="${863+i*28}">${t}</text>`).join('');
+g+=D.map(([x,y,w,h,k,t])=>bx(x,y,w,h,k,t)).join('');
+document.getElementById('gw').innerHTML=g;
+
+const T=[['Requirements',0,0,0,0],['Architecture',1,0,0,0],['Developer',1,1,1,0],['QA',1,1,1,0],['Code Reviewer',1,0,0,1]];
+document.getElementById('tools').innerHTML=T.map(([n,...v])=>`<tr><td><b>${n}</b></td>`+v.map(x=>x?'<td class="y">sim</td>':'<td class="n">—</td>').join('')+'</tr>').join('');
+
+const b=document.getElementById('cp');
+b.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(document.getElementById('cmd').textContent);b.textContent='Copiado'}catch(e){b.textContent='Selecione e copie'}setTimeout(()=>b.textContent='Copiar comando',2000)});
+}
+</script>
+</body>
+</html>
