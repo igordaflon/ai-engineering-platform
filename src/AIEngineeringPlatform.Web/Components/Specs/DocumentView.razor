@@ -1,0 +1,74 @@
+@* O conteúdo de uma revisão da spec, para leitura. *@
+<article class="spec-doc">
+    <h2>@Document.Title</h2>
+    <p class="lead">@Document.Summary</p>
+
+    <h3>Problema de negócio</h3>
+    <p class="pre">@Document.BusinessProblem</p>
+
+    <div class="cols">
+        <div>
+            <h3>Escopo</h3>
+            <Items Values="Document.Scope" />
+        </div>
+        <div>
+            <h3>Fora do escopo</h3>
+            <Items Values="Document.OutOfScope" />
+        </div>
+    </div>
+
+    <h3>Requisitos funcionais</h3>
+    <Requirements Values="Document.FunctionalRequirements" />
+    <h3>Requisitos não funcionais</h3>
+    <Requirements Values="Document.NonFunctionalRequirements" />
+    <h3>Regras de negócio</h3>
+    <Requirements Values="Document.BusinessRules" />
+
+    <h3>Critérios de aceite</h3>
+    @if (Document.AcceptanceCriteria.Count == 0)
+    {
+        <p class="mut">Nenhum.</p>
+    }
+    else
+    {
+        <dl class="reqs">
+            @foreach (var criterion in Document.AcceptanceCriteria)
+            {
+                <dt>@criterion.Id</dt>
+                <dd>
+                    @criterion.Description
+                    <div class="refs">
+                        @if (criterion.RequirementIds.Count > 0)
+                        {
+                            <span>verifica @string.Join(", ", criterion.RequirementIds)</span>
+                        }
+                        @if (criterion.CardCriterion is { } card)
+                        {
+                            <span>critério @card do card</span>
+                        }
+                    </div>
+                </dd>
+            }
+        </dl>
+    }
+
+    <h3>Componentes afetados</h3>
+    <Items Values="Document.AffectedComponents" />
+    <div class="cols">
+        <div>
+            <h3>Restrições</h3>
+            <Items Values="Document.Constraints" />
+        </div>
+        <div>
+            <h3>Premissas</h3>
+            <Items Values="Document.Assumptions" />
+        </div>
+    </div>
+    <h3>Riscos</h3>
+    <Items Values="Document.Risks" />
+</article>
+
+@code {
+    [Parameter, EditorRequired]
+    public SpecDocument Document { get; set; } = default!;
+}

@@ -1,0 +1,154 @@
+@page "/specs"
+@implements IDisposable
+@inject SpecReader Reader
+
+<PageTitle>Specs · AI Squad</PageTitle>
+
+<main class="wrap">
+    <h1 class="page-title">Specs</h1>
+    <p class="sub">
+        Cada card da coluna "Gerar spec" vira uma spec. Ela passa por clarify e quality até ficar segura, recebe as
+        assinaturas exigidas pela criticidade e só então um Tech Lead que assinou pode iniciar o desenvolvimento.
+    </p>
+
+    <div class="filters" role="group" aria-label="Filtro das specs">
+        <div class="seg" role="group" aria-label="Situação">
+            @foreach (var filter in Filters)
+            {
+                <button type="button" aria-pressed="@(Filter == filter.Key ? "true" : "false")" @onclick="() => SetFilterAsync(filter.Key)">
+                    @filter.Label
+                </button>
+            }
+        </div>
+        @if (Actor is { } actor && Items is not null)
+        {
+            <span class="mut">@WaitingOnYou(actor) aguardando você</span>
+        }
+    </div>
+
+    <section class="card">
+        @if (Items is null)
+        {
+            <p class="empty">Carregando…</p>
+        }
+        else if (Items.Count == 0)
+        {
+            <p class="empty">Nenhuma spec nesta situação. Para criar uma, mova um card para a coluna "Gerar spec" no Jira.</p>
+        }
+        else
+        {
+            <div class="tablewrap">
+                <table class="hist">
+                    <thead>
+                        <tr><th>Card</th><th>Spec</th><th>Situação</th><th>Criticidade</th><th>Assinaturas</th><th>Revisão</th><th>Atualizada</th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var item in Items)
+                        {
+                            <tr>
+                                <td class="key"><CardLink Key="@item.WorkItemKey" Url="@item.WorkItemUrl" /></td>
+                                <td class="dem">
+                                    <div title="@item.Title"><a href="@($"/specs/{item.Id}")">@item.Title</a></div>
+                                    @if (item.OpenQuestions > 0)
+                                    {
+                                        <span class="mut">@item.OpenQuestions pergunta(s) aberta(s)</span>
+                                    }
+                                </td>
+                                <td><Badge Info="@SpecFormat.Status(item.Status)" /></td>
+                                <td><Badge Info="@SpecFormat.Criticality(item.Criticality)" /></td>
+                                <td>@Signatures(item)</td>
+                                <td class="mut">@(item.RevisionNumber == 0 ? "—" : $"r{item.RevisionNumber}")</td>
+                                <td class="mut">@Format.DateTime(item.UpdatedAt)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+</main>
+
+@code {
+    private static readonly (string Key, string Label, SpecificationStatus[]? Statuses)[] Filters =
+    [
+        ("pessoas", "Com as pessoas", [
+            SpecificationStatus.AwaitingAnswers, SpecificationStatus.NeedsAttention, SpecificationStatus.AwaitingApproval,
+            SpecificationStatus.Approved, SpecificationStatus.Failed]),
+        ("agentes", "Com os agentes", [SpecificationStatus.Drafting, SpecificationStatus.Clarifying, SpecificationStatus.QualityReview]),
+        ("desenvolvimento", "Em desenvolvimento", [SpecificationStatus.InDevelopment]),
+        ("descartadas", "Descartadas", [SpecificationStatus.Discarded]),
+        ("todas", "Todas", null),
+    ];
+
+    private readonly CancellationTokenSource _disposed = new();
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthenticationState { get; set; } = default!;
+
+    [SupplyParameterFromQuery(Name = "filtro")]
+    private string? FilterQuery { get; set; }
+
+    private string Filter { get; set; } = "pessoas";
+
+    private SpecActor? Actor { get; set; }
+
+    private IReadOnlyList<SpecificationSummary>? Items { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        Actor = (await AuthenticationState).User.ToActor();
+        Filter = Filters.Any(filter => filter.Key == FilterQuery) ? FilterQuery! : "pessoas";
+        await LoadAsync();
+    }
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _ = RefreshLoopAsync();
+        }
+    }
+
+    private async Task RefreshLoopAsync()
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(5));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(_disposed.Token))
+            {
+                await LoadAsync();
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // A aba foi fechada.
+        }
+    }
+
+    private async Task SetFilterAsync(string filter)
+    {
+        Filter = filter;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync() =>
+        Items = await Reader.ListAsync(Filters.First(filter => filter.Key == Filter).Statuses, _disposed.Token);
+
+    /// <summary>Specs da lista em que o próximo passo pode ser desta pessoa.</summary>
+    private int WaitingOnYou(SpecActor actor) => Items!.Count(item => item.Status switch
+    {
+        SpecificationStatus.AwaitingAnswers or SpecificationStatus.NeedsAttention or SpecificationStatus.Failed =>
+            actor.HasRole(PlatformRole.ProductOwner) || actor.HasRole(PlatformRole.TechLead),
+        SpecificationStatus.AwaitingApproval => item.Criticality is { } criticality
+            && Reader.Policy.RequiredRoles(criticality).Except(item.ValidApprovalRoles).Any(actor.HasRole),
+        SpecificationStatus.Approved => actor.HasRole(PlatformRole.TechLead),
+        _ => false,
+    });
+
+    private string Signatures(SpecificationSummary item) => item.Criticality is { } criticality
+        ? $"{item.ValidApprovalRoles.Count} de {Reader.Policy.RequiredRoles(criticality).Count}"
+        : "—";
+
+    public void Dispose() => _disposed.Cancel();
+}

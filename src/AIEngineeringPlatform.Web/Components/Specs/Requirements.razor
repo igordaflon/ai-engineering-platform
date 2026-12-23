@@ -1,0 +1,19 @@
+@if (Values.Count == 0)
+{
+    <p class="mut">Nenhum.</p>
+}
+else
+{
+    <dl class="reqs">
+        @foreach (var item in Values)
+        {
+            <dt>@item.Id</dt>
+            <dd>@item.Description</dd>
+        }
+    </dl>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<RequirementItem> Values { get; set; } = [];
+}

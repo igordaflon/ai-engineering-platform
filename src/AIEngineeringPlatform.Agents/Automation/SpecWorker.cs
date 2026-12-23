@@ -18,6 +18,7 @@ public sealed class SpecWorker(
     IServiceScopeFactory scopeFactory,
     IWorkItemTracker tracker,
     SpecWorkItemNotifier notifier,
+    SpecStageSignal signal,
     IOptions<AutomationOptions> options,
     ILogger<SpecWorker> logger) : BackgroundService
 {
@@ -52,7 +53,7 @@ public sealed class SpecWorker(
                 var stages = await RunStagesAsync(stoppingToken);
                 if (intake + stages == 0)
                 {
-                    await Task.Delay(TimeSpan.FromSeconds(settings.PollIntervalSeconds), stoppingToken);
+                    await signal.WaitAsync(TimeSpan.FromSeconds(settings.PollIntervalSeconds), stoppingToken);
                 }
             }
         }

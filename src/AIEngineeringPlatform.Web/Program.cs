@@ -4,6 +4,8 @@ using AIEngineeringPlatform.Web;
 using AIEngineeringPlatform.Web.Authentication;
 using AIEngineeringPlatform.Web.Components;
 using AIEngineeringPlatform.Web.Overview;
+using AIEngineeringPlatform.Web.Specs;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.FluentUI.AspNetCore.Components;
 
 WebApplication app;
@@ -54,6 +56,9 @@ static (WebApplication App, AuthenticationMode Authentication) Build(string[] ar
     builder.Services.AddFluentUIComponents();
     builder.Services.AddScoped<DashboardQuery>();
     builder.Services.AddSingleton<OverviewReader>();
+    builder.Services.AddSingleton<SpecReader>();
+    builder.Services.AddSingleton<SpecActions>();
+    builder.Services.TryAddSingleton(TimeProvider.System);
 
     var app = builder.Build();
 

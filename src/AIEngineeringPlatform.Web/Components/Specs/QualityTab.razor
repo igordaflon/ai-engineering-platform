@@ -1,0 +1,37 @@
+@* Os relatórios do quality, do mais recente para o mais antigo. *@
+@if (Reports.Count == 0)
+{
+    <p class="empty">O quality ainda não revisou esta spec.</p>
+}
+@foreach (var report in Reports.OrderByDescending(report => report.CreatedAt))
+{
+    var findings = report.Findings;
+    <section class="block">
+        <div class="blockhead">
+            <b>Revisão r@(report.RevisionNumber), rodada @report.Round</b>
+            <Badge Info="@(report.Passed ? new("Aprovada", "b-good") : new("Barrada", "b-crit"))" />
+            <span class="mut">@Format.DateTime(report.CreatedAt)</span>
+        </div>
+        @if (findings.Count == 0)
+        {
+            <p class="mut">Nenhum apontamento.</p>
+        }
+        @foreach (var finding in findings)
+        {
+            <div class="finding">
+                <Badge Info="@(finding.Severity == QualityFindingSeverity.Blocking ? new(SpecFormat.Severity(finding.Severity), "b-crit") : new(SpecFormat.Severity(finding.Severity), "b-mut"))" />
+                @if (finding.Reference is { } reference)
+                {
+                    <b>@reference</b>
+                }
+                @finding.Message
+                <span class="mut">(@SpecFormat.Source(finding.Source))</span>
+            </div>
+        }
+    </section>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<QualityReport> Reports { get; set; } = [];
+}

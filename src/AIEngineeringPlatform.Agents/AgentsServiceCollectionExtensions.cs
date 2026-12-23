@@ -34,6 +34,7 @@ public static class AgentsServiceCollectionExtensions
         .AddScoped<SpecDevelopmentService>()
         .AddSingleton<SpecWorkItemNotifier>()
         .AddSingleton<DevelopmentSignal>()
+        .AddSingleton<SpecStageSignal>()
         .AddSingleton<SquadAutomationStatus>();
 
     /// <summary>

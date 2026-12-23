@@ -28,6 +28,11 @@ internal sealed class AuthenticationSettings
 
     /// <summary>Por quanto tempo o login vale sem uso. Cada acesso renova o prazo.</summary>
     public int SessionHours { get; set; } = 8;
+
+    /// <summary>Quanto tempo depois do login ainda vale para assinar, rejeitar, iniciar e descartar.</summary>
+    public int RecentSignInMinutes { get; set; } = 10;
+
+    public TimeSpan RecentSignInWindow => TimeSpan.FromMinutes(RecentSignInMinutes);
 }
 
 internal static class PlatformPolicies
@@ -60,6 +65,11 @@ internal static class PlatformAuthentication
             throw new PlatformConfigurationException("Authentication:SessionHours deve ficar entre 1 e 24.");
         }
 
+        if (settings.RecentSignInMinutes is < 1 or > 60)
+        {
+            throw new PlatformConfigurationException("Authentication:RecentSignInMinutes deve ficar entre 1 e 60.");
+        }
+
         var session = TimeSpan.FromHours(settings.SessionHours);
         if (settings.Mode == AuthenticationMode.Development)
         {
@@ -85,6 +95,7 @@ internal static class PlatformAuthentication
                         builder.Configuration.Bind("AzureAd", options);
                         options.TokenValidationParameters.RoleClaimType = RoleClaimType;
                         options.TokenValidationParameters.NameClaimType = NameClaimType;
+                        TrackSignInTime(options.Events);
                     },
                     options => ConfigureCookie(options, session, builder.Environment));
         }
@@ -126,6 +137,20 @@ internal static class PlatformAuthentication
                 : Results.SignOut(properties, [CookieAuthenticationDefaults.AuthenticationScheme, OpenIdConnectDefaults.AuthenticationScheme]);
         });
 
+        // Confirmação de identidade antes de uma ação sensível: o Entra ID pede as credenciais de novo.
+        auth.MapGet("/reauth", (string? returnUrl) =>
+        {
+            var target = LocalOrRoot(returnUrl);
+            if (mode == AuthenticationMode.Development)
+            {
+                return Results.Redirect("/login?returnUrl=" + Uri.EscapeDataString(target));
+            }
+
+            var properties = new AuthenticationProperties { RedirectUri = target };
+            properties.Items[RecentSignIn.ReauthenticationItem] = "1";
+            return Results.Challenge(properties, [OpenIdConnectDefaults.AuthenticationScheme]);
+        });
+
         if (mode == AuthenticationMode.Development)
         {
             auth.MapPost("/dev-login", ([FromForm] string userId, [FromForm] string? returnUrl) =>
@@ -139,6 +164,7 @@ internal static class PlatformAuthentication
                     [
                         new Claim(ObjectIdClaimType, user.Id),
                         new Claim(NameClaimType, user.Name),
+                        RecentSignIn.Claim(DateTimeOffset.UtcNow),
                         .. user.Roles.Select(role => new Claim(RoleClaimType, role.ToString())),
                     ],
                     CookieAuthenticationDefaults.AuthenticationScheme,
@@ -185,6 +211,42 @@ internal static class PlatformAuthentication
             : "/";
 
     private static string[] RoleNames => Enum.GetNames<PlatformRole>();
+
+    /// <summary>
+    /// Grava no cookie quando a pessoa digitou as credenciais: o auth_time do token, se o Entra ID o enviar
+    /// (habilite o claim opcional auth_time no registro do aplicativo), ou o momento da confirmação de
+    /// identidade, que pede prompt=login e max_age=0.
+    /// </summary>
+    private static void TrackSignInTime(OpenIdConnectEvents events)
+    {
+        var redirect = events.OnRedirectToIdentityProvider;
+        events.OnRedirectToIdentityProvider = async context =>
+        {
+            if (context.Properties.Items.ContainsKey(RecentSignIn.ReauthenticationItem))
+            {
+                context.ProtocolMessage.Prompt = "login";
+                context.ProtocolMessage.MaxAge = "0";
+            }
+
+            await redirect(context);
+        };
+
+        var validated = events.OnTokenValidated;
+        events.OnTokenValidated = async context =>
+        {
+            await validated(context);
+            var reauthentication = context.Properties?.Items.ContainsKey(RecentSignIn.ReauthenticationItem) == true;
+            DateTimeOffset? signedInAt = long.TryParse(
+                context.Principal?.FindFirstValue("auth_time"), System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture, out var seconds)
+                ? DateTimeOffset.FromUnixTimeSeconds(seconds)
+                : reauthentication ? DateTimeOffset.UtcNow : null;
+            if (signedInAt is { } at && context.Principal?.Identity is ClaimsIdentity identity)
+            {
+                identity.AddClaim(RecentSignIn.Claim(at));
+            }
+        };
+    }
 
     private static void ConfigureCookie(CookieAuthenticationOptions options, TimeSpan session, IWebHostEnvironment environment)
     {

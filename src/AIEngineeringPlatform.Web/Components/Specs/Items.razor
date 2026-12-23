@@ -1,0 +1,18 @@
+@if (Values.Count == 0)
+{
+    <p class="mut">Nenhum.</p>
+}
+else
+{
+    <ul class="bullets">
+        @foreach (var value in Values)
+        {
+            <li>@value</li>
+        }
+    </ul>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<string> Values { get; set; } = [];
+}

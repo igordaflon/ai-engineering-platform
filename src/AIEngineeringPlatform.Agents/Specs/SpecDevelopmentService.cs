@@ -56,7 +56,16 @@ public sealed class SpecDevelopmentService(
 }
 
 /// <summary>Acorda o <see cref="DevelopmentWorker"/> quando uma spec é iniciada, sem esperar a próxima consulta.</summary>
-public sealed class DevelopmentSignal
+public sealed class DevelopmentSignal : WakeSignal;
+
+/// <summary>
+/// Acorda o <see cref="SpecWorker"/> quando uma pessoa devolve a spec a um agente (respostas enviadas, edição,
+/// rejeição), sem esperar a próxima consulta ao Jira.
+/// </summary>
+public sealed class SpecStageSignal : WakeSignal;
+
+/// <summary>Um aviso para um worker que dorme entre as consultas. Vários avisos seguidos valem por um.</summary>
+public abstract class WakeSignal
 {
     private readonly SemaphoreSlim _semaphore = new(0, 1);
 

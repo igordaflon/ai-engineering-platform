@@ -1,0 +1,55 @@
+@* Edição direta: o texto da spec, um item por linha. Gera uma revisão nova e invalida as assinaturas. *@
+<section class="block">
+    <p class="mut small">
+        Uma seção por "# Título da seção" e um item por linha começando com "- ". Requisitos: "- RF-01: descrição".
+        Critérios de aceite: "@SpecText.CriterionFormat". Salvar cria uma revisão nova, invalida todas as
+        assinaturas e manda a spec de volta ao quality.
+    </p>
+    <textarea class="editor" rows="28" spellcheck="true" aria-label="Texto da spec"
+              @bind="Drafts.EditText" @bind:event="oninput"></textarea>
+    <FluentTextField @bind-Value="Drafts.EditReason" Immediate="true" Class="full" Label="Motivo da edição (obrigatório)" />
+    @if (Errors.Count > 0)
+    {
+        <div class="error">
+            <b>O texto não está no formato esperado:</b>
+            <ul>
+                @foreach (var error in Errors)
+                {
+                    <li>@error</li>
+                }
+            </ul>
+        </div>
+    }
+    <div class="actions">
+        <FluentButton Appearance="Appearance.Accent" Disabled="@(Busy || string.IsNullOrWhiteSpace(Drafts.EditReason))" OnClick="SaveAsync">
+            Salvar revisão
+        </FluentButton>
+        <FluentButton Appearance="Appearance.Outline" Disabled="Busy" OnClick="OnCancel">Descartar edição</FluentButton>
+    </div>
+</section>
+
+@code {
+    [Parameter, EditorRequired]
+    public SpecDrafts Drafts { get; set; } = default!;
+
+    [Parameter]
+    public bool Busy { get; set; }
+
+    [Parameter]
+    public EventCallback<SpecDocument> OnSave { get; set; }
+
+    [Parameter]
+    public EventCallback OnCancel { get; set; }
+
+    private IReadOnlyList<string> Errors { get; set; } = [];
+
+    private async Task SaveAsync()
+    {
+        var (document, errors) = SpecText.Parse(Drafts.EditText ?? "");
+        Errors = errors;
+        if (document is not null)
+        {
+            await OnSave.InvokeAsync(document);
+        }
+    }
+}

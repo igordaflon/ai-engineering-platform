@@ -1,0 +1,24 @@
+@* A trilha de auditoria: só cresce, e o banco recusa alterar ou apagar uma linha. *@
+<div class="tablewrap">
+    <table>
+        <thead><tr><th>#</th><th>Quando</th><th>Evento</th><th>Quem</th><th>Revisão</th><th>Detalhes</th></tr></thead>
+        <tbody>
+            @foreach (var entry in Events.OrderByDescending(entry => entry.Sequence))
+            {
+                <tr>
+                    <td class="mut">@entry.Sequence</td>
+                    <td class="mut nowrap">@Format.DateTime(entry.CreatedAt)</td>
+                    <td class="nowrap">@SpecFormat.Audit(entry.Kind)</td>
+                    <td class="nowrap">@entry.ActorName</td>
+                    <td class="mut">@(entry.RevisionNumber is { } number ? $"r{number}" : "—")</td>
+                    <td class="wrapword">@entry.Details</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<SpecAuditEvent> Events { get; set; } = [];
+}
