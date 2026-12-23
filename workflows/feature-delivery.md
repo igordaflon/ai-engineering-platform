@@ -1,21 +1,34 @@
 # Workflow: Software Feature Delivery
 
-**Objetivo:** transformar uma demanda em código implementado, testado e revisado numa branch do repositório alvo, pronto para a revisão humana.
+**Objetivo:** transformar uma spec assinada em código implementado, testado e revisado numa branch do repositório alvo, com um pull request pronto para a revisão humana.
 
 Este documento descreve o workflow. A execução está em [SoftwareFeatureDeliveryWorkflow.cs](../src/AIEngineeringPlatform.Agents/Workflows/SoftwareFeatureDeliveryWorkflow.cs), com o Microsoft Agent Framework.
 
-## Com repositório (`--repo`)
+## Disparo
 
-A plataforma clona o repositório numa pasta própria e cria a branch `squad/<resumo>-<id>`. O repositório de origem nunca é alterado diretamente.
+O workflow tem duas entradas, e só uma delas é real:
 
-| Ordem | Etapa | Recebe, além da demanda e do projeto | Ferramentas | Produz |
+| Entrada | Quem dispara | O que a squad recebe | Saída |
+|---|---|---|---|
+| **Spec iniciada** | Um Tech Lead que assinou, com **Iniciar** no painel. O `DevelopmentWorker` pega a spec da fila do banco | A revisão assinada da spec, e não o card | Commit, push, PR e card em validação |
+| **Simulação** | `new` na CLI, só com o DemoProvider | O texto da demanda | No máximo um commit numa cópia local |
+
+Nenhuma coluna do Jira dispara o desenvolvimento. Antes da primeira etapa, a plataforma confere de novo que a spec está em desenvolvimento, que a revisão é a aprovada e que o conteúdo corresponde ao hash assinado. A esteira que leva o card até aqui está em [specification.md](specification.md).
+
+## Etapas
+
+A plataforma clona o repositório numa pasta própria e cria a branch `squad/<card>-<resumo>-<id>`. O repositório de origem nunca é alterado diretamente.
+
+| Ordem | Etapa | Recebe, além da spec e do projeto | Ferramentas | Produz |
 |---|---|---|---|---|
-| 1 | Requirements Agent | — | — | `RequirementsResult` |
+| 1 | **Spec aprovada** (plataforma, sem modelo) | — | — | `RequirementsResult` montado a partir da spec: requisitos, regras e critérios de aceite com os mesmos IDs |
 | 2 | Architecture Agent | Requisitos | Leitura | `ArchitectureResult` |
 | 3 | Developer Agent | Requisitos e arquitetura | Leitura, escrita e comandos | `ImplementationResult`, com os arquivos alterados |
 | 4 | QA Agent | Requisitos, arquitetura e implementação | Leitura, escrita e comandos | `QaResult`, com os testes escritos e executados |
-| 5 | Verificação | — | Plataforma, sem modelo | `VerificationResult`: build, testes e arquivos alterados |
+| 5 | Verificação (plataforma, sem modelo) | — | — | `VerificationResult`: build, testes e arquivos alterados |
 | 6 | Code Reviewer Agent | Tudo o que veio antes | Leitura e diff | `CodeReviewResult` |
+
+Na simulação pela CLI, a etapa 1 é o **Requirements Agent**, que escreve os requisitos a partir da demanda. Com uma spec, nenhum agente reescreve os requisitos: o que foi assinado é o que a squad recebe.
 
 Se a revisão der `ChangesRequired`, há uma rodada de correção:
 
@@ -27,35 +40,25 @@ Se a revisão der `ChangesRequired`, há uma rodada de correção:
 
 Há no máximo uma rodada de correção. Depois dela, o parecer vai para a revisão humana, seja qual for.
 
-Ao final, se houver alterações, a plataforma faz um commit na branch, com o autor configurado em `Squad:GitAuthorName`. A cópia de trabalho é mantida para inspeção.
+## Commit e pull request
 
-## Pull request e card (`--pr` ou `--jira`)
+Se a squad alterou arquivos, a plataforma grava a spec aprovada em `specs/<card>.md`, com o hash, as perguntas respondidas e a tabela de assinaturas, e faz um commit na branch com o autor de `Squad:GitAuthorName`. Depois, a etapa **Publicação** (plataforma, sem modelo):
 
-Com `--jira <card>`, a demanda é o título e a descrição do card, e os critérios de aceite da descrição entram no contexto como `acceptanceCriteria`. Os agentes os tratam como parte da demanda: os requisitos cobrem cada critério, o QA valida cada um, e o revisor aponta como achado High ou Critical o que não for atendido.
+1. envia a branch para o GitHub;
+2. abre o PR contra a branch de origem, como rascunho se o parecer final for "Requer ajustes". A descrição traz a spec aprovada e as assinaturas, os critérios de aceite em caixas de seleção, os arquivos, os testes, a verificação e os achados da revisão;
+3. move o card para `Jira:ReviewStatus` ("Aguardando validação") e comenta o link do PR e o consumo da execução: custo estimado, tokens, modelo, duração e consumo por etapa.
 
-Antes da etapa 1, a plataforma confere o acesso ao GitHub e se o card pode ir para o status de validação. Depois do commit, há mais uma etapa:
-
-| Etapa | Ferramentas | O que faz |
-|---|---|---|
-| Publicação | Plataforma, sem modelo | Envia a branch, abre o PR (rascunho se o parecer final for "Requer ajustes"), move o card para "Aguardando validação" e comenta o link do PR e o consumo da execução (custo estimado, tokens e consumo por etapa) |
-
-Sem alterações, não há commit, e a publicação não acontece.
-
-## Disparo pelo quadro (`serve`)
-
-Com o comando `serve`, o workflow é disparado pela coluna "Pronto para IA", e não pela linha de comando. O card vai para "Em desenvolvimento" antes da etapa 1, e a execução é a mesma do `--jira`. Se ela falhar ou terminar sem alterações, o card vai para "Falha na IA", com o erro e a etapa. Os detalhes estão em [Automação pelo quadro do Jira](../README.md#automação-pelo-quadro-do-jira).
-
-## Sem repositório
-
-As etapas 1 a 4 e 6 rodam sem ferramentas: o Developer apenas propõe a implementação, e o QA define cenários sem executá-los. Não há verificação, correção nem commit.
+Antes da etapa 1, a plataforma confere o token do GitHub, o acesso ao repositório e se o card pode ir para o status de validação. Um erro de configuração aparece em segundos, sem gastar a execução.
 
 ## Contexto compartilhado
 
 `FeatureDeliveryContext` começa com a demanda e recebe um resultado por etapa. Ele é enviado em JSON a cada agente e gravado como entrada da etapa.
 
-Quando a execução informa um repositório alvo, o contexto traz também `project`, com a constitution do repositório, o perfil de stack e os comandos permitidos (`build`, `test`, `lint`, `format`). Todos os agentes recebem esse conteúdo e o seguem, com precedência da constitution sobre o perfil.
+Com uma spec, o contexto traz `approvedSpec`, o documento assinado inteiro, e os critérios de aceite dela em `acceptanceCriteria`. As instruções dizem a cada agente que a spec é a fonte da verdade, acima do texto original: nada de ampliar ou reduzir o escopo, e os IDs vêm dela. Se a spec estiver errada num ponto, o agente não a corrige por conta própria: registra o desvio, e na revisão um desvio da spec é um achado High.
 
-Os requisitos recebem IDs, como RF-01, RNF-01 e RN-01. As etapas seguintes citam esses IDs, o que permite rastrear um requisito até o componente, o passo de implementação e o cenário de validação.
+Com repositório, o contexto traz também `project`, com a constitution do repositório, o perfil de stack e os comandos permitidos (`build`, `test`, `lint`, `format`), com precedência da constitution sobre o perfil.
+
+Os IDs da spec (RF-01, RNF-01, RN-01, CA-01) passam por todas as etapas, o que permite rastrear um requisito até o componente, o passo de implementação, o teste e o achado da revisão.
 
 ## Ferramentas dos agentes
 
@@ -68,10 +71,13 @@ Os requisitos recebem IDs, como RF-01, RNF-01 e RN-01. As etapas seguintes citam
 
 ## Conclusão
 
-| Status | Quando ocorre |
-|---|---|
-| Concluída | A revisão (final, quando houve correção) foi produzida |
-| Falhou | Uma etapa gerou erro ou respondeu fora do contrato. As etapas seguintes não são executadas, e não há commit. Também ocorre quando o pré-voo ou a publicação falham; nesse caso, o commit já feito continua na cópia de trabalho |
-| Cancelada | O usuário interrompeu a execução |
+| Desfecho | Execução | Card | Spec |
+|---|---|---|---|
+| PR aberto | Concluída | "Aguardando validação", com o PR | Continua em desenvolvimento, ligada à execução |
+| Concluída sem alterações | Concluída | "Falha na IA", com o consumo | Um Tech Lead que assinou pode tentar de novo |
+| Uma etapa falhou ou respondeu fora do contrato | Falhou | "Falha na IA", com a etapa, o erro e o consumo | Um Tech Lead que assinou pode tentar de novo |
+| A plataforma foi encerrada no meio | Cancelada | "Falha na IA" | Um Tech Lead que assinou pode tentar de novo |
+
+A nova tentativa usa a mesma revisão assinada e confere o hash outra vez. Ela não volta a pedir assinaturas: para mudar o que será desenvolvido, é preciso uma spec nova.
 
 O parecer da revisão não altera o status: uma execução concluída pode ter o parecer "Requer ajustes". Build ou testes falhando na verificação também não encerram o workflow: viram um achado Critical na revisão.
