@@ -1,0 +1,77 @@
+<div class="card">
+    <h2>Custo por agente</h2>
+    <p class="sub">Custo estimado em US$ no período, pela tabela de preços configurada. A correção entra no Developer, e a revisão final, no Code Reviewer.</p>
+    @if (Rows.Count == 0)
+    {
+        <p class="empty">
+            @(Costs.Count > 0
+                ? "As execuções do período não têm preço configurado para o modelo usado."
+                : "Sem custo no período: execuções simuladas não consomem tokens.")
+        </p>
+    }
+    else
+    {
+        var max = Rows.Max(row => row.Cost!.Value);
+        var height = Rows.Count * RowHeight + 4;
+        <div class="chart">
+            <svg viewBox="0 0 @Width @height" role="img" aria-label="Custo estimado por agente">
+                <line class="base" x1="@LabelWidth" x2="@LabelWidth" y1="0" y2="@height" />
+                @for (var i = 0; i < Rows.Count; i++)
+                {
+                    var row = Rows[i];
+                    var cy = i * RowHeight + RowHeight / 2.0;
+                    var width = Math.Max(2, max == 0 ? 2 : (double)(row.Cost!.Value / max) * PlotWidth);
+                    <g>
+                    <text x="0" y="@N(cy + 4)" style="fill:var(--ink);font-weight:600">@row.Label</text>
+                    <path d="@Bar(cy, width)" fill="var(--acc)" />
+                    <text class="val" x="@N(LabelWidth + width + 8)" y="@N(cy + 4)">@Format.Money(row.Cost)</text>
+                    </g>
+                    <rect class="hit" x="0" y="@(i * RowHeight)" width="@Width" height="@RowHeight" tabindex="0" aria-label="@Describe(row)"><title>@Describe(row)</title></rect>
+                }
+            </svg>
+        </div>
+    }
+    @if (Costs.Count > 0)
+    {
+        <details class="data">
+            <summary>Ver dados</summary>
+            <div class="tablewrap">
+                <table>
+                    <thead><tr><th>Agente</th><th class="num">Custo</th><th class="num">Tokens</th></tr></thead>
+                    <tbody>
+                        @foreach (var cost in Costs)
+                        {
+                            <tr><td>@cost.Label</td><td class="num">@Format.Money(cost.Cost)</td><td class="num">@Format.Number(cost.Tokens)</td></tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </details>
+    }
+</div>
+
+@code {
+    private const double Width = 460;
+    private const int RowHeight = 40;
+    private const double LabelWidth = 132;
+    private const double ValueWidth = 82;
+    private const double PlotWidth = Width - LabelWidth - ValueWidth;
+    private const double BarHeight = 20;
+
+    [Parameter, EditorRequired]
+    public IReadOnlyList<AgentCost> Costs { get; set; } = [];
+
+    private List<AgentCost> Rows => Costs.Where(cost => cost.Cost is not null).ToList();
+
+    private static string Describe(AgentCost cost) => $"{cost.Label}: {Format.Money(cost.Cost)}, {Format.Number(cost.Tokens)} tokens";
+
+    private static string Bar(double cy, double width)
+    {
+        var top = cy - BarHeight / 2;
+        var bottom = cy + BarHeight / 2;
+        var end = LabelWidth + width;
+        return $"M{N(LabelWidth)},{N(top)}H{N(end - 4)}Q{N(end)},{N(top)} {N(end)},{N(top + 4)}V{N(bottom - 4)}Q{N(end)},{N(bottom)} {N(end - 4)},{N(bottom)}H{N(LabelWidth)}Z";
+    }
+
+    private static string N(double value) => value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+}

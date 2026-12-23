@@ -1,0 +1,152 @@
+@* As assinaturas exigidas pela criticidade, o formulário para assinar ou rejeitar e o histórico completo. *@
+@{
+    var revision = Spec.CurrentRevision;
+    var valid = Spec.ValidApprovals;
+    var signable = Spec.Status is SpecificationStatus.AwaitingApproval or SpecificationStatus.Approved && revision is not null;
+    var myRoles = Actor is null ? new List<PlatformRole>() : Detail.RequiredRoles.Where(Actor.HasRole).ToList();
+    var signedByMe = Actor is not null && valid.Any(approval => approval.UserId == Actor.Id);
+}
+
+@if (Spec.Criticality is null)
+{
+    <p class="empty">A spec ainda não tem criticidade: as assinaturas exigidas aparecem depois do rascunho.</p>
+}
+else
+{
+    <p class="sub">
+        Criticidade @SpecFormat.CriticalityName(Spec.Criticality.Value).ToLowerInvariant(): exige @string.Join(", ", Detail.RequiredRoles.Select(Labels.Role)),
+        uma pessoa diferente por papel. Cada assinatura vale para uma revisão: qualquer edição as invalida.
+    </p>
+    <div class="tablewrap">
+        <table>
+            <thead><tr><th>Papel</th><th>Situação</th><th>Quem</th><th>Comentário</th><th>Quando</th></tr></thead>
+            <tbody>
+                @foreach (var role in Detail.RequiredRoles)
+                {
+                    var approval = valid.FirstOrDefault(item => item.Role == role);
+                    <tr>
+                        <td class="nowrap"><b>@Labels.Role(role)</b></td>
+                        <td>
+                            <Badge Info="@(approval is null ? new("Pendente", "b-warn") : new("Assinou", "b-good"))" />
+                        </td>
+                        <td class="nowrap">@(approval?.UserName ?? "—")</td>
+                        <td class="wrapword">@(approval?.Comment ?? "")</td>
+                        <td class="mut nowrap">@(approval is null ? "—" : Format.DateTime(approval.CreatedAt))</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@if (signable && Actor is not null)
+{
+    <section class="block sign">
+        @if (myRoles.Count == 0)
+        {
+            <p class="mut">Seus papéis não estão entre os exigidos para esta criticidade.</p>
+        }
+        else if (ReauthUrl is not null)
+        {
+            <h3>Confirme sua identidade para decidir</h3>
+            <p class="mut small">Assinar e rejeitar exigem um login recente. Depois de confirmar, você volta para esta aba.</p>
+            <a class="ghost" href="@ReauthUrl">Confirmar identidade</a>
+        }
+        else
+        {
+            var canApprove = Spec.Status == SpecificationStatus.AwaitingApproval && !signedByMe
+                && myRoles.Any(role => Detail.MissingRoles.Contains(role));
+            <h3>Sua decisão sobre a revisão r@(revision!.Number)</h3>
+            <p class="mut small">
+                Você assina o conteúdo exato da revisão r@(revision.Number), hash <code>@SpecFormat.Hash(revision.ContentHash)</code>.
+                Se a spec mudar antes de você confirmar, a assinatura é recusada.
+            </p>
+            <div class="filters">
+                <label class="field">Papel
+                    <select @bind="SelectedRole">
+                        @foreach (var role in myRoles)
+                        {
+                            <option value="@role">@Labels.Role(role)</option>
+                        }
+                    </select>
+                </label>
+            </div>
+            <FluentTextArea @bind-Value="Drafts.SignatureComment" Immediate="true" Rows="3" Class="full"
+                            Label="Comentário (obrigatório: o que você conferiu, ou o motivo da rejeição)" />
+            <div class="actions">
+                <FluentButton Appearance="Appearance.Accent" Disabled="@(Busy || !canApprove || string.IsNullOrWhiteSpace(Drafts.SignatureComment))"
+                              OnClick="() => OnApprove.InvokeAsync(Role(myRoles))">Assinar como @Labels.Role(Role(myRoles))</FluentButton>
+                <FluentButton Appearance="Appearance.Outline" Disabled="@(Busy || string.IsNullOrWhiteSpace(Drafts.SignatureComment))"
+                              OnClick="() => OnReject.InvokeAsync(Role(myRoles))">Rejeitar e devolver ao clarify</FluentButton>
+            </div>
+            @if (signedByMe && Spec.Status == SpecificationStatus.AwaitingApproval)
+            {
+                <p class="mut small">Você já assinou esta revisão. Cada papel precisa de uma pessoa diferente.</p>
+            }
+            else if (!canApprove && Spec.Status == SpecificationStatus.AwaitingApproval)
+            {
+                <p class="mut small">Os seus papéis já foram assinados por outras pessoas. Você ainda pode rejeitar.</p>
+            }
+        }
+    </section>
+}
+
+@if (Spec.Approvals.Count > 0)
+{
+    <details class="data">
+        <summary>Histórico de assinaturas e rejeições (@Spec.Approvals.Count)</summary>
+        <div class="tablewrap">
+            <table>
+                <thead><tr><th>Revisão</th><th>Papel</th><th>Decisão</th><th>Quem</th><th>Comentário</th><th>Situação</th><th>Quando</th></tr></thead>
+                <tbody>
+                    @foreach (var approval in Spec.Approvals.OrderByDescending(item => item.CreatedAt))
+                    {
+                        <tr>
+                            <td>r@(approval.RevisionNumber) <code title="@approval.ContentHash">@SpecFormat.Hash(approval.ContentHash)</code></td>
+                            <td class="nowrap">@Labels.Role(approval.Role)</td>
+                            <td><Badge Info="@(approval.Decision == ApprovalDecision.Approved ? new("Assinou", "b-good") : new("Rejeitou", "b-crit"))" /></td>
+                            <td class="nowrap">@approval.UserName</td>
+                            <td class="wrapword">@approval.Comment</td>
+                            <td class="wrapword mut">@(approval.InvalidatedAt is null ? "Vale" : $"Invalidada: {approval.InvalidationReason}")</td>
+                            <td class="mut nowrap">@Format.DateTime(approval.CreatedAt)</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </details>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public SpecDetail Detail { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public SpecDrafts Drafts { get; set; } = default!;
+
+    [Parameter]
+    public SpecActor? Actor { get; set; }
+
+    [Parameter]
+    public bool Busy { get; set; }
+
+    /// <summary>Link para confirmar a identidade. Nulo quando o login é recente o bastante para assinar.</summary>
+    [Parameter]
+    public string? ReauthUrl { get; set; }
+
+    [Parameter]
+    public EventCallback<PlatformRole> OnApprove { get; set; }
+
+    [Parameter]
+    public EventCallback<PlatformRole> OnReject { get; set; }
+
+    private Specification Spec => Detail.Specification;
+
+    private PlatformRole? SelectedRole { get; set; }
+
+    /// <summary>O papel escolhido; sem escolha, o primeiro que ainda falta, ou o primeiro da pessoa.</summary>
+    private PlatformRole Role(List<PlatformRole> mine) =>
+        SelectedRole is { } selected && mine.Contains(selected)
+            ? selected
+            : mine.FirstOrDefault(role => Detail.MissingRoles.Contains(role), mine[0]);
+}

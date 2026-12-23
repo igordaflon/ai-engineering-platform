@@ -47,7 +47,7 @@ internal static class DemoRequirements
             risks);
     }
 
-    private static string[] FunctionalFor(Capability capability) => capability switch
+    internal static string[] FunctionalFor(Capability capability) => capability switch
     {
         Capability.Query => ["Permitir a consulta a partir de um identificador informado.", "Informar quando nenhum registro for encontrado."],
         Capability.Create => ["Permitir o registro de novos dados com validação dos campos obrigatórios.", "Retornar o identificador do registro criado."],
@@ -61,7 +61,7 @@ internal static class DemoRequirements
         _ => ["Executar a operação descrita na demanda e retornar o resultado ao solicitante."],
     };
 
-    private static string RuleFor(Capability capability) => capability switch
+    internal static string RuleFor(Capability capability) => capability switch
     {
         Capability.Query => "A consulta deve refletir a informação vigente no momento da solicitação.",
         Capability.Create => "Não deve haver registros duplicados para a mesma chave de negócio.",
@@ -75,7 +75,7 @@ internal static class DemoRequirements
         _ => "A operação só pode ser concluída com todos os dados obrigatórios informados.",
     };
 
-    private static string AmbiguityFor(Capability capability) => capability switch
+    internal static string AmbiguityFor(Capability capability) => capability switch
     {
         Capability.Query => "Quais filtros e campos devem estar disponíveis na consulta?",
         Capability.Create => "Quais campos são obrigatórios e qual é a chave que identifica duplicidade?",

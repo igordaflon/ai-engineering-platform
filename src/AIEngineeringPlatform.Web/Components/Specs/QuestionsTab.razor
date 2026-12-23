@@ -1,0 +1,101 @@
+@* Perguntas da revisão atual, com as respostas, e as das revisões anteriores. *@
+@{
+    var current = Spec.CurrentRevision?.Number ?? 0;
+    var open = Spec.Questions.Where(question => question.RevisionNumber == current).OrderBy(question => question.CreatedAt).ToList();
+    var older = Spec.Questions.Where(question => question.RevisionNumber != current).OrderByDescending(question => question.CreatedAt).ToList();
+    var answering = CanAnswer && Spec.Status == SpecificationStatus.AwaitingAnswers;
+}
+
+@if (open.Count == 0)
+{
+    <p class="empty">Nenhuma pergunta na revisão atual.</p>
+}
+@foreach (var question in open)
+{
+    <section class="block">
+        <div class="blockhead">
+            <b>@question.Text</b>
+            <span class="mut">@(question.Origin == QuestionOrigin.Agent ? "do agente" : "de uma pessoa")</span>
+        </div>
+        @if (question.Answer is { } answer)
+        {
+            <p class="answer">@answer</p>
+            <p class="mut small">Respondida por @question.AnsweredByName em @(question.AnsweredAt is { } at ? Format.DateTime(at) : "—")</p>
+        }
+        @if (answering)
+        {
+            <FluentTextArea Value="@Draft(question)" ValueChanged="value => Drafts.Answers[question.Id] = value" Immediate="true"
+                            Rows="3" Resize="TextAreaResize.Vertical" Class="full" Label="@(question.Answer is null ? "Resposta" : "Alterar a resposta")" />
+            <FluentButton Appearance="Appearance.Outline" Disabled="@(Busy || string.IsNullOrWhiteSpace(Draft(question)))"
+                          OnClick="() => OnAnswer.InvokeAsync((question.Id, Draft(question)))">Salvar resposta</FluentButton>
+        }
+        else if (question.Answer is null)
+        {
+            <p class="mut">Sem resposta.</p>
+        }
+    </section>
+}
+
+@if (answering)
+{
+    <div class="actions">
+        <FluentButton Appearance="Appearance.Accent" Disabled="@(Busy || open.Any(question => question.IsOpen))" OnClick="OnSubmit">
+            Enviar respostas ao agente de clarify
+        </FluentButton>
+        @if (open.Any(question => question.IsOpen))
+        {
+            <span class="mut">Responda a todas as perguntas para enviar.</span>
+        }
+    </div>
+}
+
+@if (CanAnswer && Spec.Status is SpecificationStatus.AwaitingAnswers or SpecificationStatus.NeedsAttention)
+{
+    <section class="block">
+        <FluentTextArea @bind-Value="Drafts.Question" Immediate="true" Rows="2" Class="full"
+                        Label="Fazer uma pergunta (a spec volta a aguardar respostas)" />
+        <FluentButton Appearance="Appearance.Outline" Disabled="@(Busy || string.IsNullOrWhiteSpace(Drafts.Question))"
+                      OnClick="() => OnAsk.InvokeAsync(Drafts.Question)">Adicionar pergunta</FluentButton>
+    </section>
+}
+
+@if (older.Count > 0)
+{
+    <details class="data">
+        <summary>Perguntas de revisões anteriores (@older.Count)</summary>
+        @foreach (var question in older)
+        {
+            <div class="finding">
+                <b>r@(question.RevisionNumber)</b> @question.Text
+                <div class="answer">@(question.Answer ?? "Sem resposta.")</div>
+            </div>
+        }
+    </details>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public Specification Spec { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public SpecDrafts Drafts { get; set; } = default!;
+
+    /// <summary>PO ou Tech Lead.</summary>
+    [Parameter]
+    public bool CanAnswer { get; set; }
+
+    [Parameter]
+    public bool Busy { get; set; }
+
+    [Parameter]
+    public EventCallback<(Guid QuestionId, string Answer)> OnAnswer { get; set; }
+
+    [Parameter]
+    public EventCallback OnSubmit { get; set; }
+
+    [Parameter]
+    public EventCallback<string> OnAsk { get; set; }
+
+    private string Draft(ClarificationQuestion question) =>
+        Drafts.Answers.TryGetValue(question.Id, out var draft) ? draft : "";
+}

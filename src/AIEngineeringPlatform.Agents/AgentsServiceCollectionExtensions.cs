@@ -4,6 +4,7 @@ using AIEngineeringPlatform.Agents.CodeReviewer;
 using AIEngineeringPlatform.Agents.Developer;
 using AIEngineeringPlatform.Agents.QA;
 using AIEngineeringPlatform.Agents.Requirements;
+using AIEngineeringPlatform.Agents.Specs;
 using AIEngineeringPlatform.Agents.Workflows;
 using AIEngineeringPlatform.Core.FeatureDelivery;
 using Microsoft.Agents.AI;
@@ -25,15 +26,25 @@ public static class AgentsServiceCollectionExtensions
         .AddAgent(AgentIds.Developer, DeveloperAgent.Create)
         .AddAgent(AgentIds.QA, QAAgent.Create)
         .AddAgent(AgentIds.CodeReviewer, CodeReviewerAgent.Create)
+        .AddAgent(AgentIds.SpecWriter, SpecAgents.CreateWriter)
+        .AddAgent(AgentIds.SpecClarifier, SpecAgents.CreateClarifier)
+        .AddAgent(AgentIds.SpecQuality, SpecAgents.CreateQuality)
         .AddScoped<FeatureDeliveryService>()
+        .AddScoped<SpecificationService>()
+        .AddScoped<SpecDevelopmentService>()
+        .AddSingleton<SpecWorkItemNotifier>()
+        .AddSingleton<DevelopmentSignal>()
+        .AddSingleton<SpecStageSignal>()
         .AddSingleton<SquadAutomationStatus>();
 
     /// <summary>
-    /// Automação pelo Jira: consome a coluna Automation:ReadyStatus enquanto o host estiver rodando.
-    /// Requer <see cref="AddSoftwareFeatureDelivery"/>.
+    /// Automação completa, enquanto o host estiver rodando: a esteira da spec (coluna Automation:SpecRequestStatus,
+    /// rascunho, clarify e quality) e o desenvolvimento das specs iniciadas no painel. Requer
+    /// <see cref="AddSoftwareFeatureDelivery"/>.
     /// </summary>
-    public static IServiceCollection AddSquadAutomation(this IServiceCollection services) =>
-        services.AddHostedService<SquadQueueWorker>();
+    public static IServiceCollection AddSquadAutomation(this IServiceCollection services) => services
+        .AddHostedService<SpecWorker>()
+        .AddHostedService<DevelopmentWorker>();
 
     /// <summary>
     /// Limite de idas e voltas com ferramentas numa mesma etapa. Implementar uma funcionalidade exige ler,

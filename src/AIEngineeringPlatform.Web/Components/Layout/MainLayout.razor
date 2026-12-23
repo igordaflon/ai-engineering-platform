@@ -1,0 +1,41 @@
+@inherits LayoutComponentBase
+@inject AuthenticationSettings Settings
+
+<FluentDesignTheme Mode="DesignThemeModes.System" CustomColor="#1cacff" />
+
+<header class="top">
+    <div class="hwrap">
+        <a class="brand" href="/">TechFin - AI Squad</a>
+        <nav class="menu" aria-label="Seções">
+            <NavLink href="/" Match="NavLinkMatch.All">Visão geral</NavLink>
+            <NavLink href="/specs">Specs</NavLink>
+        </nav>
+        <div class="who">
+            @if (Settings.Mode == AuthenticationMode.Development)
+            {
+                <span class="badge b-warn" title="Usuários fictícios, só nesta máquina">Desenvolvimento</span>
+            }
+            <AuthorizeView>
+                <Authorized>
+                    @if (context.User.ToActor() is { } actor)
+                    {
+                        <span class="person">
+                            <b>@actor.Name</b>
+                            <span>@string.Join(" · ", actor.Roles.Order().Select(Labels.Role))</span>
+                        </span>
+                    }
+                    <LogoutButton />
+                </Authorized>
+                <NotAuthorized>
+                    <a class="ghost" href="/auth/login">Entrar</a>
+                </NotAuthorized>
+            </AuthorizeView>
+        </div>
+    </div>
+</header>
+
+@Body
+
+<div id="blazor-error-ui" data-nosnippet>
+    Ocorreu um erro e a página parou de atualizar. <a href="." class="reload">Recarregar</a>
+</div>

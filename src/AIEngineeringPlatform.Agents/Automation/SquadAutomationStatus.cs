@@ -12,11 +12,14 @@ public sealed class SquadAutomationStatus
 {
     private const int EventLimit = 30;
 
+    /// <summary>O que a fila de desenvolvimento contém. Não é uma coluna do Jira: só o painel inicia o desenvolvimento.</summary>
+    public const string QueueLabel = "specs aprovadas e iniciadas no painel";
+
     private readonly Lock _lock = new();
     private readonly LinkedList<AutomationEvent> _events = new();
     private readonly Dictionary<string, SkippedWorkItem> _skipped = new(StringComparer.OrdinalIgnoreCase);
     private AutomationOptions? _options;
-    private string? _notice = "Automação desligada: o painel foi aberto com o comando dashboard.";
+    private string? _notice = "Automação desligada: Web:EnableAutomation está false.";
     private DateTimeOffset? _lastPollAt;
     private string? _lastError;
     private DateTimeOffset? _lastErrorAt;
@@ -30,7 +33,7 @@ public sealed class SquadAutomationStatus
             return new AutomationSnapshot(
                 IsRunning: _options is not null,
                 _notice,
-                _options?.ReadyStatus,
+                _options is null ? null : QueueLabel,
                 _options?.InProgressStatus,
                 _options?.FailureStatus,
                 _options?.PollIntervalSeconds,
@@ -60,7 +63,7 @@ public sealed class SquadAutomationStatus
         {
             _options = options;
             _notice = null;
-            AddEvent(AutomationEventKind.Info, $"Automação iniciada. A squad pega os cards de \"{options.ReadyStatus}\".");
+            AddEvent(AutomationEventKind.Info, $"Automação iniciada. A squad desenvolve as {QueueLabel}.");
         }
     }
 
@@ -177,7 +180,7 @@ public sealed class SquadAutomationStatus
 public sealed record AutomationSnapshot(
     bool IsRunning,
     string? Notice,
-    string? ReadyStatus,
+    string? QueueLabel,
     string? InProgressStatus,
     string? FailureStatus,
     int? PollIntervalSeconds,

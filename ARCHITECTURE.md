@@ -3,22 +3,24 @@
 ## Visão geral
 
 ```
-Cli ──► Agents ──────────► Core
- └────► Infrastructure ──► Core
+Web ──► Agents ──────────► Core
+ │  └─► Infrastructure ──► Core
+Cli ──► (os mesmos dois)
 ```
 
 `Agents` e `Infrastructure` não se referenciam. Eles se encontram na injeção de dependência, por meio do `IChatClient` (a abstração da Microsoft para modelos de chat) e dos contratos do `Core`. É isso que permite trocar o provedor de IA sem tocar nos agentes.
 
 | Projeto | Responsabilidade | Não contém |
 |---|---|---|
-| `Core` | Ciclo de vida das execuções, contratos de entrada e saída dos agentes, contratos de configuração | Qualquer pacote externo |
-| `Agents` | Os cinco agentes, suas instruções, o workflow, o `FeatureDeliveryService` e a automação pelo Jira | Referência a provedor ou banco |
-| `Infrastructure` | Provedores de IA, EF Core e SQLite | Referência a agentes ou workflow |
-| `Cli` | Composição das dependências, entrada e apresentação, inclusive o painel web | Regras de negócio |
+| `Core` | O domínio da spec (revisões, perguntas, quality, assinaturas, auditoria e a política de aprovação), o ciclo de vida das execuções, os contratos dos agentes e de configuração | Qualquer pacote externo |
+| `Agents` | Os agentes da spec e do desenvolvimento, as instruções, os workflows, o `SpecificationService`, o `SpecDevelopmentService`, o `FeatureDeliveryService` e os workers da automação | Referência a provedor ou banco |
+| `Infrastructure` | Provedores de IA, git, comandos, Jira, GitHub, EF Core e SQLite | Referência a agentes ou workflow |
+| `Web` | O painel em Blazor, o login, as ações das pessoas sobre a spec e o host dos workers | Regras do domínio: toda decisão passa pelo agregado `Specification` |
+| `Cli` | Consulta do histórico e simulação | Qualquer caminho para execução real |
 
 ## Fluxo de execução
 
-1. A CLI chama `FeatureDeliveryService.RunAsync` com a demanda e, opcionalmente, o repositório alvo.
+1. O `DevelopmentWorker` chama `FeatureDeliveryService.RunAsync` com uma spec iniciada no painel (`FeatureDeliveryRequest.FromApprovedSpecification`). Na simulação, a CLI chama o mesmo serviço só com a demanda.
 2. O serviço cria e persiste uma `Execution`. O ID dela correlaciona todos os registros e logs.
 3. Com repositório:
    - o `IWorkspaceManager` clona o repositório numa pasta própria e cria a branch da execução;
@@ -30,10 +32,12 @@ Cli ──► Agents ──────────► Core
    - chama o agente com `RunAsync<TResult>` e as ferramentas da etapa, e emite `AgentRespondedEvent`;
    - valida a resposta e devolve o contexto acrescido do resultado.
    Na etapa de verificação, o `VerificationExecutor` executa build e testes, sem modelo.
-6. O serviço observa os eventos, persiste cada mudança de estado e avisa a CLI.
+6. O serviço observa os eventos, persiste cada mudança de estado e avisa quem chamou: o estado ao vivo do worker ou a saída da CLI.
 7. O workflow termina com a revisão: a primeira, ou a final, quando houve rodada de correção.
-8. Com repositório e execução concluída, o serviço faz o commit das alterações na branch.
-9. Com `--pr` ou `--jira` e um commit, o serviço envia a branch, abre o PR e move o card. Isso é registrado como a etapa `Publication`.
+8. Com repositório e execução concluída, o serviço grava a spec aprovada em `specs/<card>.md` e faz o commit das alterações na branch.
+9. Com uma spec e um commit, o serviço envia a branch, abre o PR e move o card. Isso é registrado como a etapa `Publication`.
+
+Com uma spec, a primeira etapa é o `SpecificationExecutor`, da plataforma: ele converte a spec assinada no `RequirementsResult` que as etapas seguintes esperam, com os mesmos IDs. O Requirements Agent só roda na simulação.
 
 Uma falha encerra o workflow. A etapa e a execução ficam com status `Failed` e a mensagem de erro, e o que já havia sido concluído permanece salvo. Não há commit, mas a cópia de trabalho continua disponível para inspeção.
 
@@ -119,9 +123,9 @@ Num loop com ferramentas, o agente pode escrever comentários entre as chamadas,
 | `IPullRequestPublisher` / `GitHubPullRequestPublisher` | Core / Infrastructure | Identifica o repositório, envia a branch com o `git` da máquina e abre o PR pela API REST |
 | `PullRequestDescription` | Agents | Título e descrição do PR, a partir do contexto final |
 
-O card é lido pela CLI, antes da execução. Título e descrição viram `OriginalRequest`, e os critérios vão para `FeatureDeliveryContext.AcceptanceCriteria`. As instruções comuns (`AgentInstructions`) dizem o que cada papel faz com eles.
+O card é lido uma vez, quando a spec é criada, e guardado nela. O desenvolvimento não lê o card de novo: `FeatureDeliveryRequest.FromApprovedSpecification` monta a demanda a partir da revisão assinada, com os critérios de aceite da spec em `FeatureDeliveryContext.AcceptanceCriteria` e o documento em `ApprovedSpec`.
 
-Com `OpenPullRequest`, o serviço faz um pré-voo antes de clonar: token e acesso ao repositório (`GET /repos/{dono}/{nome}`) e, com card, a existência de uma transição para `Jira:ReviewStatus`. A transição é procurada pelo nome do status de destino ou da própria transição, sem diferenciar maiúsculas e acentos. Se o card já estiver no status, nada é feito.
+Com `OpenPullRequest`, o que só acontece com uma spec, o serviço faz um pré-voo antes de clonar: token e acesso ao repositório (`GET /repos/{dono}/{nome}`) e, com card, a existência de uma transição para `Jira:ReviewStatus`. A transição é procurada pelo nome do status de destino ou da própria transição, sem diferenciar maiúsculas e acentos. Se o card já estiver no status, nada é feito.
 
 Depois do commit, a etapa `Publication`:
 
@@ -136,42 +140,95 @@ Uma falha no push, no PR ou na transição encerra a execução como `Failed`. O
 | Push e PR feitos pela plataforma | Ferramenta de PR para um agente | O que sai da máquina não depende de um modelo. Nenhum agente recebe credencial |
 | Pré-voo antes da squad | Descobrir o erro no final | Uma execução com modelos reais custa minutos e tokens; um token errado custa segundos |
 | Critérios lidos da descrição | Campo personalizado do Jira | Funciona em qualquer projeto, sem configurar campo. Um campo pode ser lido depois, no mesmo `WorkItem` |
-| `HttpClient` próprio em cada integração | `IHttpClientFactory` | A CLI tem vida curta e duas integrações. Evita uma dependência a mais |
+| `HttpClient` próprio em cada integração | `IHttpClientFactory` | Duas integrações, com um cliente cada, que vive tanto quanto o processo. Evita uma dependência a mais |
 | Só Jira Cloud e github.com | Data Center e GitHub Enterprise | É o ambiente do MVP. O endereço da API e o tipo de autenticação são os pontos a abrir |
 
-## Automação e painel
+## Spec e assinaturas
 
-O comando `serve` sobe um `WebApplication` com duas peças: o `SquadQueueWorker`, que consome a fila do Jira, e o painel. O `dashboard` sobe só o painel. Os demais comandos continuam no host genérico, sem servidor web.
+O domínio fica em `Core/Specifications`, sem dependências externas. O agregado `Specification` é o único lugar que decide o que pode acontecer com uma spec. Painel, workers e agentes só chamam os métodos dele, que conferem status, papel e regras e registram o evento de auditoria na mesma operação.
+
+| Peça | Responsabilidade |
+|---|---|
+| `Specification` | Status, revisões, perguntas, relatórios do quality, assinaturas, criticidade e a ligação com a execução |
+| `SpecRevision` | Conteúdo imutável de uma revisão, com autor, motivo e hash SHA-256 |
+| `SpecApproval` | Assinatura de um papel numa revisão. Só pode ser invalidada, com motivo |
+| `SpecAuditEvent` | Evento numerado: quem, quando, revisão e detalhes |
+| `ApprovalPolicy` | Papéis exigidos por criticidade e limite de rodadas do quality (seção `Approval`), validados na inicialização |
+| `SpecQualityRules` | As verificações determinísticas do quality |
+| `SpecMarkdown` | O `specs/<card>.md` que vai no commit e o trecho do PR |
+
+Garantias:
+
+- **Hash:** cada revisão guarda o hash do conteúdo, recalculado ao ler (`HasIntegrity`). A aprovação grava o hash da revisão assinada, e o início e a nova tentativa conferem os dois antes de enfileirar. O `DevelopmentWorker` confere de novo antes de executar.
+- **Separação de funções:** uma pessoa assina uma vez por revisão, e cada papel exigido precisa de uma pessoa diferente. Só um Tech Lead que assinou inicia. O ator `system` (os agentes) não assina, não rejeita e não inicia.
+- **Criticidade:** um agente só sobe a criticidade. Rebaixar exige o papel mais alto que deixaria de ser exigido, e as assinaturas dos papéis que saem continuam registradas.
+- **Política:** `Approval:RequiredRoles` precisa exigir o Tech Lead em todo nível, e cada nível precisa incluir os papéis do nível abaixo, para que subir a criticidade nunca dispense ninguém. Uma política inválida impede a inicialização.
+- **Concorrência:** `Specification.Version` é um token de concorrência do EF Core. Duas gravações sobre a mesma versão não passam: a segunda recebe `SpecificationConcurrencyException`.
+- **Auditoria no banco:** triggers do SQLite recusam `UPDATE` e `DELETE` em `SpecAuditEvents` e `SpecRevisions`, `DELETE` em `SpecApprovals` e qualquer `UPDATE` em `SpecApprovals` que não seja a invalidação.
+
+O `SpecificationService` (Agents) executa uma etapa por vez para uma spec que espera um agente: rascunho, clarify ou quality. Os agentes `SpecWriter` e `SpecClarifier` recebem as ferramentas de leitura numa cópia nova do repositório, na branch `spec/<card>-<id>-r<n>`. O `SpecQuality` não recebe ferramentas. A gravação do resultado usa a versão lida antes da chamada: se uma pessoa mudou a spec no meio, o resultado é descartado. A esteira está em [workflows/specification.md](workflows/specification.md).
+
+## Painel e login
+
+O painel (`Web`) é Blazor com renderização interativa no servidor e componentes do Fluent UI Blazor. Ele também hospeda os workers, então um processo só cuida do painel e da automação.
+
+| Peça | Responsabilidade |
+|---|---|
+| `PlatformAuthentication` | Login pelo Entra ID (Microsoft.Identity.Web) ou pelos usuários fictícios, cookie, políticas e os endpoints `/auth/*` |
+| `RecentSignIn` | O claim `aiep_auth_time` e a regra de login recente |
+| `LoopbackGuard` | No modo de desenvolvimento, recusa a subida fora de `localhost` e responde 403 a outro endereço |
+| `OverviewReader` e `DashboardQuery` | Indicadores, séries, execuções e detalhe da visão geral |
+| `SpecReader` | Lista e detalhe das specs, com os papéis que faltam |
+| `SpecActions` | Toda ação de pessoa sobre uma spec |
+| `SpecText` e `LineDiff` | O formato de texto da edição e a comparação entre revisões |
+
+Um circuito do Blazor vive enquanto a aba está aberta, e um `DbContext` não pode viver tanto. Por isso, `OverviewReader`, `SpecReader` e `SpecActions` são singletons que abrem um escopo por consulta ou ação.
+
+Cada ação do `SpecActions` recebe o id da spec, a versão que a pessoa estava vendo e o `ClaimsPrincipal`, e segue sempre a mesma ordem:
+
+1. monta o ator a partir dos claims: o id é o `oid` do Entra ID, e os papéis vêm do claim `roles`;
+2. para assinar, rejeitar, iniciar, tentar de novo, descartar ou rebaixar a criticidade, confere o login recente;
+3. carrega a spec e recusa a ação se a versão não for a vista pela pessoa;
+4. chama o método do agregado, grava, comenta e move o card e acorda o worker se a spec voltou a esperar um agente.
+
+O login recente usa o `auth_time` do token de ID, quando o tenant o envia. Sem ele, só conta uma reautenticação pedida pelo painel (`/auth/reauth`, com `prompt=login` e `max_age=0`). O login dura `Authentication:SessionHours`, com renovação por uso. O cookie é `HttpOnly`, `SameSite=Lax` e, fora do Development, `Secure`. O logout é um `POST` com antiforgery. `returnUrl` só aceita caminhos locais.
+
+No modo de desenvolvimento, `/login` lista seis usuários fictícios, com ids `dev-*`. Esse modo se recusa a subir fora do ambiente Development ou num endereço que não seja de loopback. A configuração do Entra ID está em [docs/entra-id.md](docs/entra-id.md).
+
+## Workers
 
 | Peça | Projeto | Responsabilidade |
 |---|---|---|
-| `AutomationOptions` | Core | Status da fila, de andamento e de falha, intervalo e repositório por projeto (seção `Automation`) |
-| `SquadQueueWorker` | Agents | `BackgroundService`: consulta a fila, move o card, roda o `FeatureDeliveryService` e trata o desfecho |
-| `SquadAutomationStatus` | Agents | Estado ao vivo, em memória: fila, card atual, cards ignorados e atividade recente |
+| `AutomationOptions` | Core | Colunas do Jira, intervalo e repositório por projeto (seção `Automation`) |
+| `SpecWorker` | Agents | Busca os cards em `SpecRequestStatus`, cria as specs e executa as etapas de agente pendentes |
+| `DevelopmentWorker` | Agents | Executa as specs iniciadas, uma por vez, e trata o desfecho |
+| `SpecWorkItemNotifier` | Agents | Move e comenta o card a cada mudança de status da spec |
+| `SpecStageSignal` e `DevelopmentSignal` | Agents | Acordam o worker na hora em que o painel muda uma spec, sem esperar o intervalo |
+| `SquadAutomationStatus` | Agents | Estado ao vivo, em memória, para a visão geral |
 | `IWorkItemTracker.SearchByStatusAsync` e `MoveToAsync` | Core / Infrastructure | Busca por JQL (`POST /rest/api/3/search/jql`, `ORDER BY Rank`) e transição para qualquer status |
-| `IExecutionRepository.ListOverviewAsync` | Core / Infrastructure | Execuções com as etapas, sem as entradas e só com a saída das revisões |
-| `DashboardQuery` e `DashboardEndpoints` | Cli | Indicadores, séries e detalhe (`/api/overview`, `/api/executions/{id}`) e a página, embutida no executável |
 
-Ciclo de um card:
-
-1. A cada `PollIntervalSeconds`, o worker busca os cards dos projetos de `Automation:Repositories` em `ReadyStatus`, na ordem do quadro.
-2. Ele move o card do topo para `InProgressStatus` antes de qualquer outra coisa. É isso que impede que o card seja pego de novo, inclusive por uma segunda instância. Sem a transição, o card é ignorado por 15 minutos e o motivo aparece no painel.
-3. Ele comenta o início e chama o `FeatureDeliveryService` com o card, como o `new --jira`. O pré-voo, o PR, a transição para validação e o comentário final continuam no serviço.
-4. Desfechos que não terminam num PR: falha ou nenhuma alteração levam o card para `FailureStatus`, com o erro, a etapa e o consumo. Um cancelamento por encerramento da plataforma devolve o card para `ReadyStatus`.
-5. Em seguida, ele busca a fila de novo, sem esperar o intervalo.
+A fila do desenvolvimento é o banco: specs em `InDevelopment` sem execução ligada, na ordem em que foram iniciadas. O worker liga a execução à spec assim que ela começa, o que impede que a mesma spec rode duas vezes. Um desfecho sem PR move o card para `FailureStatus`, e um Tech Lead que assinou pode tentar de novo pelo painel. A nova tentativa confere o hash de novo.
 
 As atualizações do desfecho usam um prazo próprio de 60 segundos, e não o token de encerramento, para que o card seja atualizado mesmo durante o Ctrl+C. O `ShutdownTimeout` do host é de 90 segundos por isso.
 
-O painel lê o banco a cada 4 segundos, e o banco usa WAL para que essas leituras não esperem as gravações da execução. As execuções em andamento vêm do banco, e não do worker, por isso uma execução iniciada pela CLI também aparece ao vivo. Uma execução em andamento sem atividade há mais de 2 horas é marcada como provavelmente interrompida, sem alterar o banco.
+A visão geral lê o banco a cada 4 segundos, e o banco usa WAL para que essas leituras não esperem as gravações da execução. Uma execução em andamento sem atividade há mais de 2 horas é marcada como provavelmente interrompida, sem alterar o banco.
+
+`Web:EnableAutomation` desliga os dois workers. O painel continua funcionando, e as ações nele ficam gravadas e esperam a automação voltar.
 
 | Decisão | Alternativa considerada | Motivo |
 |---|---|---|
+| Spec assinada antes do desenvolvimento | Coluna do Jira dispara a squad | Ninguém gasta uma execução nem abre um PR sobre algo que não foi esclarecido, revisado e aceito por quem responde por ele |
+| Política por criticidade | Mesmas assinaturas para tudo | Uma mudança pequena não espera Arquitetura e Segurança. Uma sensível não passa sem elas |
+| Agente só sobe a criticidade | Agente decide a criticidade | Um modelo, ou um texto injetado no card, não consegue dispensar uma assinatura |
+| Assinatura presa ao hash da revisão | Assinatura presa à spec | Qualquer mudança depois da assinatura exige assinar de novo, e o desenvolvimento recebe exatamente o que foi assinado |
+| Auditoria com triggers no banco | Só a regra no código | Um erro no código ou uma gravação direta pelo EF Core não apagam o histórico |
+| Login recente para assinar e iniciar | Só o login da sessão | Uma sessão esquecida aberta não assina por ninguém |
+| Respostas e assinaturas no painel | Comentários no Jira | O Jira não identifica o papel de quem comenta, e um comentário pode ser editado depois |
+| Blazor no servidor e Fluent UI | Página estática e API | O estado fica no servidor, sem token no navegador e sem build de front-end. Os componentes seguem o padrão visual da Microsoft |
+| Workers no processo do painel | Serviço separado | Uma implantação só. Os workers não dependem do painel e podem ser movidos depois |
 | Consulta periódica ao Jira | Webhook do Jira ou Automation for Jira | Funciona numa máquina sem endereço público e sem configurar nada no Jira além das colunas. Um webhook pode disparar a mesma rotina depois |
-| Um card por vez | Execuções em paralelo | Custo e uso da máquina previsíveis, e build e testes do repositório sem concorrência |
-| Mover o card antes de executar | Controle só em memória | O quadro mostra que a squad pegou o card, e o estado sobrevive a um reinício |
-| Painel no próprio processo | Aplicação web separada | Um executável só, sem implantação. A API já separa os dados da página |
+| Um desenvolvimento por vez | Execuções em paralelo | Custo e uso da máquina previsíveis, e build e testes do repositório sem concorrência |
 | Indicadores só com dados registrados | Estimar horas economizadas | Cada número pode ser conferido no histórico. O custo é a única estimativa, pela tabela de preços |
-| Página embutida, sem framework de front-end | SPA com build próprio | Uma página, sem dependências e sem etapa de build. Textos do banco entram sempre como texto, nunca como HTML |
 
 ## Provedores de IA
 
@@ -225,8 +282,10 @@ Confirme com a equipe do gateway se `response_format` com JSON Schema está habi
 |---|---|
 | `Executions` | Demanda, workflow, status, erro e datas |
 | `AgentExecutions` | Ordem, etapa, provedor, modelo, simulação, status, entrada, saída, erro, datas e consumo |
+| `Specifications` | Card lido, repositório, status, criticidade, hash aprovado, quem iniciou, execução ligada e versão |
+| `SpecRevisions`, `SpecQuestions`, `SpecQualityReports`, `SpecApprovals`, `SpecAuditEvents` | Revisões, perguntas e respostas, relatórios do quality, assinaturas e auditoria de cada spec |
 
-`Executions` também guarda o repositório, a branch, a pasta da cópia de trabalho e o commit, além do card (`WorkItemKey`) e do PR (`PullRequestUrl`, `PullRequestIsDraft`). A coluna `AgentId` de `AgentExecutions` guarda o id da etapa (`StepIds`): o Developer aparece como `Developer` e, na correção, como `Developer.Correction`. A verificação aparece como `Verification`, com o provedor "Plataforma".
+`Executions` também guarda o repositório, a branch, a pasta da cópia de trabalho e o commit, além do card (`WorkItemKey`), do PR (`PullRequestUrl`, `PullRequestIsDraft`) e da spec que a originou (`SpecificationId`, `SpecContentHash`, o hash da revisão executada). As etapas dos agentes da spec ficam em execuções do workflow `Specification`, uma por chamada. A coluna `AgentId` de `AgentExecutions` guarda o id da etapa (`StepIds`): o Developer aparece como `Developer` e, na correção, como `Developer.Correction`. A verificação aparece como `Verification`, com o provedor "Plataforma".
 
 - **Entrada e saída** são o JSON exato trocado com o agente. A resposta é registrada antes da validação, portanto uma resposta fora do contrato também pode ser consultada.
 - **Consumo** nulo significa "não informado". `InputTokens` inclui as leituras e gravações de cache, registradas também em `CacheReadTokens` e `CacheWriteTokens`.
@@ -259,18 +318,20 @@ dotnet ef migrations add <Nome> -p src/AIEngineeringPlatform.Infrastructure -s s
 - As respostas do DemoProvider são simuladas e não servem como análise técnica de uma demanda real.
 - **Segurança:** build e testes rodam direto na máquina, sem contêiner, e executam o código do repositório alvo. Use apenas repositórios confiáveis. Um contêiner por execução é o próximo passo para uso compartilhado.
 - As ferramentas não seguem links simbólicos de forma especial: um link dentro do repositório que aponte para fora dele é acessível.
-- As cópias de trabalho não são apagadas automaticamente.
+- As cópias de trabalho, da spec e do desenvolvimento, não são apagadas automaticamente. A spec clona o repositório a cada etapa do SpecWriter e do SpecClarifier.
 - Alterações não commitadas no repositório de origem não entram no clone.
 - O fluxo com o Claude real foi compilado, mas ainda não foi executado contra a API.
-- Não há retentativas nem retomada. Uma falha exige uma nova execução.
-- Se o processo for encerrado à força, a execução permanece com status "Em execução".
+- Uma execução de desenvolvimento que falhou recomeça do zero na nova tentativa. Não há retomada a partir da etapa que falhou.
+- Se o processo for encerrado à força, a execução permanece com status "Em execução", e a spec fica em desenvolvimento sem poder ser tentada de novo pelo painel.
 - O contexto cresce a cada etapa. Com modelos reais, será preciso medir o consumo de tokens.
 - Uma execução com provedores reais e simulados aparece como simulada no histórico. A distinção por agente está nos detalhes.
 - O PR vai contra a branch em que a pasta local estava. Se ela tiver commits que não estão no GitHub, eles entram no PR. Se a branch não existir no GitHub, a abertura do PR falha.
 - Se o processo cair entre a abertura do PR e a transição do card, o card precisa ser movido à mão.
-- O fluxo com `--jira` (push, PR, transição e comentário) foi executado contra o GitHub e o Jira Cloud. A automação do `serve` usa as mesmas operações e foi testada contra um Jira inacessível. A busca por JQL e as transições de andamento e de falha ainda precisam de uma execução contra o quadro real.
-- Com o `serve`, se o processo for encerrado à força (sem Ctrl+C), o card fica em "Em desenvolvimento" e precisa ser movido à mão.
-- O estado da automação (fila, cards ignorados e atividade) fica em memória e recomeça a cada `serve`. O histórico das execuções fica no banco.
-- O painel não tem autenticação. Por padrão, ele só escuta em `localhost`.
-- Não há testes automatizados nesta fase. A verificação segue o [roteiro manual](docs/validacao-manual.md).
+- O card é lido uma vez, quando a spec é criada. Uma mudança no card depois disso não chega à spec: edite a spec no painel ou descarte e gere outra.
+- O SpecQuality não lê o repositório. Ele avalia a spec e o card, e o que depende do código fica com o SpecClarifier e com as pessoas que assinam.
+- As colunas do Jira precisam existir no quadro, com transições que levem a cada uma delas. Se uma transição falhar, a spec segue, e o card precisa ser movido à mão.
+- O login pelo Entra ID foi testado com testes automatizados, mas ainda não foi executado contra um tenant real. O modo de desenvolvimento foi executado no navegador.
+- Os usuários fictícios do modo de desenvolvimento (ids `dev-*`) gravam no mesmo banco que o Entra ID usaria, se a configuração de `Persistence:DatabasePath` for a mesma. Use um banco próprio para testes.
+- As datas do painel aparecem no fuso horário do servidor, e não no de quem acessa.
+- O estado da automação (fila, cards ignorados e atividade) fica em memória e recomeça a cada inicialização. O histórico das execuções e as specs ficam no banco.
 - Agent Skills não foram implementadas. Quando houver necessidade, a primeira opção é o mecanismo oficial do Agent Framework.

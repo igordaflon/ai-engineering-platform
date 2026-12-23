@@ -1,0 +1,520 @@
+@page "/specs/{Id:guid}"
+@implements IDisposable
+@inject SpecReader Reader
+@inject SpecActions Actions
+@inject NavigationManager Navigation
+@inject ILogger<SpecDetailPage> Logger
+@inject AuthenticationSettings AuthenticationSettings
+@inject TimeProvider Time
+
+<PageTitle>@(Detail is null ? "Spec" : $"{Spec.WorkItemKey} · Spec") · AI Squad</PageTitle>
+
+<main class="wrap">
+    @if (Detail is null)
+    {
+        <section class="card">
+            <p class="empty">@(Loaded ? "Spec não encontrada." : "Carregando…")</p>
+            <a href="/specs">Voltar para as specs</a>
+        </section>
+    }
+    else
+    {
+        var revision = Spec.CurrentRevision;
+        <div class="spechead">
+            <a href="/specs" class="mut small">← Specs</a>
+            <h1 class="page-title">
+                <CardLink Key="@Spec.WorkItemKey" Url="@Spec.WorkItemUrl" />
+                @(revision?.Document.Title ?? Spec.SourceTitle)
+            </h1>
+            <div class="facts">
+                <Badge Info="@SpecFormat.Status(Spec.Status)" />
+                <Badge Info="@SpecFormat.Criticality(Spec.Criticality)" />
+                @if (revision is not null)
+                {
+                    <span>Revisão <b>r@(revision.Number)</b> <code title="@revision.ContentHash">@SpecFormat.Hash(revision.ContentHash)</code></span>
+                }
+                <span>Repositório <b>@Spec.Repository</b></span>
+                <span>Atualizada @Format.DateTime(Spec.UpdatedAt)</span>
+            </div>
+        </div>
+
+        @if (Changed)
+        {
+            <div class="banner warn">
+                A spec mudou desde que você abriu a página (versão @Latest?.Specification.Version).
+                <FluentButton Appearance="Appearance.Outline" OnClick="ApplyLatest">Mostrar a versão atual</FluentButton>
+                @if (Drafts.HasAny)
+                {
+                    <span class="mut small">O que você digitou fica guardado.</span>
+                }
+            </div>
+        }
+        @if (NeedsReauthentication)
+        {
+            <div class="banner warn">
+                @ReauthMessage
+                <a class="ghost" href="@ReauthUrl">Confirmar identidade</a>
+            </div>
+        }
+        @if (Error is not null)
+        {
+            <div class="banner err" role="alert">@Error</div>
+        }
+        @if (Success is not null)
+        {
+            <div class="banner ok" role="status">@Success</div>
+        }
+
+        <section class="card next">
+            <h2>Próximo passo</h2>
+            <p>@SpecFormat.NextStep(Spec.Status, Detail.MissingRoles)</p>
+            @switch (Spec.Status)
+            {
+                case SpecificationStatus.AwaitingAnswers:
+                    <FluentButton Appearance="Appearance.Accent" OnClick="@(() => ActiveTab = "perguntas")">Ver as perguntas</FluentButton>
+                    break;
+                case SpecificationStatus.NeedsAttention when IsEditor:
+                    <div class="actions">
+                        <FluentButton Appearance="Appearance.Accent" Disabled="Busy" OnClick="RequestClarificationAsync">Pedir nova revisão ao agente</FluentButton>
+                        <FluentButton Appearance="Appearance.Outline" OnClick="@(() => ActiveTab = "quality")">Ver o que o quality barrou</FluentButton>
+                    </div>
+                    break;
+                case SpecificationStatus.AwaitingApproval:
+                    <FluentButton Appearance="Appearance.Accent" OnClick="@(() => ActiveTab = "assinaturas")">Ver as assinaturas</FluentButton>
+                    break;
+                case SpecificationStatus.Approved:
+                    @if (SignedAsTechLead)
+                    {
+                        @if (ConfirmStart)
+                        {
+                            <p>
+                                O desenvolvimento usa a revisão <b>r@(revision!.Number)</b> (hash <code>@SpecFormat.Hash(revision.ContentHash)</code>),
+                                assinada por @string.Join(", ", Spec.ValidApprovals.Select(approval => $"{approval.UserName} ({Labels.Role(approval.Role)})")).
+                                A squad abre um pull request no repositório @Spec.Repository.
+                            </p>
+                            <div class="actions">
+                                <FluentButton Appearance="Appearance.Accent" Disabled="Busy" OnClick="StartAsync">Confirmar e iniciar</FluentButton>
+                                <FluentButton Appearance="Appearance.Outline" Disabled="Busy" OnClick="@(() => ConfirmStart = false)">Cancelar</FluentButton>
+                            </div>
+                        }
+                        else
+                        {
+                            @if (ReauthBeforeSigning is { } reauth)
+                            {
+                                <p class="mut small">Iniciar exige um login recente.</p>
+                                <a class="ghost" href="@reauth">Confirmar identidade para iniciar</a>
+                            }
+                            else
+                            {
+                                <FluentButton Appearance="Appearance.Accent" OnClick="@(() => ConfirmStart = true)">Iniciar desenvolvimento</FluentButton>
+                            }
+                        }
+                    }
+                    else
+                    {
+                        <p class="mut small">Só um Tech Lead que assinou esta revisão pode iniciar.</p>
+                    }
+                    break;
+                case SpecificationStatus.InDevelopment:
+                    <div class="facts">
+                        @if (Detail.Execution is { } execution)
+                        {
+                            <span>Execução <Badge Info="@Format.Status(execution.Status)" /></span>
+                            <a href="@($"/?execucao={execution.Id}&simuladas=1")">Ver etapas</a>
+                            @if (execution.PullRequestUrl is { } pullRequest)
+                            {
+                                <a href="@pullRequest" target="_blank" rel="noopener">Abrir pull request</a>
+                            }
+                        }
+                        else
+                        {
+                            <span>Na fila do desenvolvimento.</span>
+                        }
+                        @if (Spec.StartedByName is { } startedBy)
+                        {
+                            <span>Iniciada por <b>@startedBy</b> @(Spec.StartedAt is { } at ? Format.DateTime(at) : "")</span>
+                        }
+                    </div>
+                    @if (Detail.CanRetryDevelopment && SignedAsTechLead)
+                    {
+                        <FluentButton Appearance="Appearance.Accent" Disabled="Busy" OnClick="RetryDevelopmentAsync">Tentar o desenvolvimento de novo</FluentButton>
+                    }
+                    break;
+                case SpecificationStatus.Failed:
+                    @if (Spec.FailureMessage is { } failure)
+                    {
+                        <div class="error">@failure</div>
+                    }
+                    @if (IsEditor)
+                    {
+                        <FluentButton Appearance="Appearance.Accent" Disabled="Busy" OnClick="RetryStageAsync">Tentar a etapa de novo</FluentButton>
+                    }
+                    break;
+            }
+        </section>
+
+        <FluentTabs @bind-ActiveTabId="ActiveTab" Class="spectabs">
+            <FluentTab Id="spec" Label="Spec">
+                @if (Editing)
+                {
+                    <SpecEditor Drafts="Drafts" Busy="Busy" OnSave="EditAsync" OnCancel="CancelEdit" />
+                }
+                else if (revision is null)
+                {
+                    <p class="empty">O agente ainda está escrevendo o rascunho.</p>
+                }
+                else
+                {
+                    <div class="actions">
+                        @if (CanEdit)
+                        {
+                            <FluentButton Appearance="Appearance.Outline" OnClick="BeginEdit">Editar a spec</FluentButton>
+                        }
+                    </div>
+                    <DocumentView Document="revision.Document" />
+                }
+                @if (Spec.Criticality is { } criticality && Actor is not null && Editable)
+                {
+                    <section class="block">
+                        <h3>Criticidade</h3>
+                        <p class="mut small">
+                            Atual: <b>@SpecFormat.CriticalityName(criticality)</b>@(Spec.SuggestedCriticality is { } suggested ? $" (o agente sugeriu {SpecFormat.CriticalityName(suggested).ToLowerInvariant()})" : "").
+                            @Spec.CriticalityJustification
+                            Subir é livre; rebaixar exige o papel mais alto que deixaria de assinar.
+                        </p>
+                        <div class="filters">
+                            <label class="field">Nova criticidade
+                                <select @bind="NewCriticality">
+                                    @foreach (var option in Enum.GetValues<Criticality>())
+                                    {
+                                        <option value="@option">@SpecFormat.CriticalityName(option)</option>
+                                    }
+                                </select>
+                            </label>
+                        </div>
+                        <FluentTextField @bind-Value="Drafts.CriticalityJustification" Immediate="true" Class="full" Label="Justificativa (obrigatória)" />
+                        <FluentButton Appearance="Appearance.Outline"
+                                      Disabled="@(Busy || NewCriticality is null || NewCriticality == criticality || string.IsNullOrWhiteSpace(Drafts.CriticalityJustification))"
+                                      OnClick="ChangeCriticalityAsync">Mudar a criticidade</FluentButton>
+                    </section>
+                }
+                @if (CanDiscard)
+                {
+                    <details class="data danger">
+                        <summary>Descartar a spec</summary>
+                        <p class="mut small">Descartar invalida as assinaturas e encerra a spec. O card continua no Jira.</p>
+                        <FluentTextField @bind-Value="Drafts.DiscardReason" Immediate="true" Class="full" Label="Motivo (obrigatório)" />
+                        <FluentButton Appearance="Appearance.Outline" Disabled="@(Busy || string.IsNullOrWhiteSpace(Drafts.DiscardReason))" OnClick="DiscardAsync">
+                            Descartar
+                        </FluentButton>
+                    </details>
+                }
+            </FluentTab>
+            <FluentTab Id="perguntas" Label="@($"Perguntas ({Spec.OpenQuestions.Count()} abertas)")">
+                <QuestionsTab Spec="Spec" Drafts="Drafts" CanAnswer="IsEditor" Busy="Busy"
+                              OnAnswer="AnswerAsync" OnSubmit="SubmitAnswersAsync" OnAsk="AskAsync" />
+            </FluentTab>
+            <FluentTab Id="quality" Label="Quality">
+                <QualityTab Reports="Spec.QualityReports" />
+            </FluentTab>
+            <FluentTab Id="assinaturas" Label="@($"Assinaturas ({Detail.RequiredRoles.Count - Detail.MissingRoles.Count} de {Detail.RequiredRoles.Count})")">
+                <ApprovalsTab Detail="Detail" Drafts="Drafts" Actor="Actor" Busy="Busy" ReauthUrl="@ReauthBeforeSigning"
+                              OnApprove="ApproveAsync" OnReject="RejectAsync" />
+            </FluentTab>
+            <FluentTab Id="revisoes" Label="@($"Revisões ({Spec.Revisions.Count})")">
+                <RevisionsTab Spec="Spec" />
+            </FluentTab>
+            <FluentTab Id="auditoria" Label="Auditoria">
+                <AuditTab Events="Spec.AuditEvents" />
+            </FluentTab>
+            <FluentTab Id="card" Label="Card original">
+                <article class="spec-doc">
+                    <h2>@Spec.SourceTitle</h2>
+                    <p class="pre">@(string.IsNullOrWhiteSpace(Spec.SourceDescription) ? "Sem descrição." : Spec.SourceDescription)</p>
+                    <h3>Critérios de aceite do card</h3>
+                    @if (Spec.SourceAcceptanceCriteria.Count == 0)
+                    {
+                        <p class="mut">Nenhum.</p>
+                    }
+                    else
+                    {
+                        <ol>
+                            @foreach (var criterion in Spec.SourceAcceptanceCriteria)
+                            {
+                                <li>@criterion</li>
+                            }
+                        </ol>
+                    }
+                    <p class="mut small">Hash do card quando a spec foi criada: <code>@SpecFormat.Hash(Spec.SourceHash)</code></p>
+                </article>
+            </FluentTab>
+        </FluentTabs>
+    }
+</main>
+
+@code {
+    private readonly CancellationTokenSource _disposed = new();
+    private readonly SemaphoreSlim _loading = new(1, 1);
+
+    [Parameter]
+    public Guid Id { get; set; }
+
+    [SupplyParameterFromQuery(Name = "aba")]
+    private string? TabQuery { get; set; }
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthenticationState { get; set; } = default!;
+
+    private SpecDetail? Detail { get; set; }
+
+    /// <summary>A versão mais nova lida em segundo plano, ainda não mostrada.</summary>
+    private SpecDetail? Latest { get; set; }
+
+    private Specification Spec => Detail!.Specification;
+
+    private SpecDrafts Drafts { get; } = new();
+
+    private System.Security.Claims.ClaimsPrincipal User { get; set; } = new();
+
+    private SpecActor? Actor { get; set; }
+
+    private bool Loaded { get; set; }
+
+    private bool Busy { get; set; }
+
+    private bool Changed => Latest is not null && Detail is not null && Latest.Specification.Version != Spec.Version;
+
+    private string? Error { get; set; }
+
+    private string? Success { get; set; }
+
+    private bool NeedsReauthentication { get; set; }
+
+    private string? ReauthMessage { get; set; }
+
+    private string ActiveTab { get; set; } = "spec";
+
+    private bool ConfirmStart { get; set; }
+
+    private Criticality? NewCriticality { get; set; }
+
+    private bool Editing => Drafts.EditText is not null;
+
+    private bool IsEditor => Actor is not null && (Actor.HasRole(PlatformRole.ProductOwner) || Actor.HasRole(PlatformRole.TechLead));
+
+    private bool Editable => Spec.Status is SpecificationStatus.AwaitingAnswers or SpecificationStatus.NeedsAttention
+        or SpecificationStatus.AwaitingApproval or SpecificationStatus.Approved;
+
+    private bool CanEdit => IsEditor && Editable && !Spec.OpenQuestions.Any();
+
+    private bool CanDiscard => Actor?.HasRole(PlatformRole.TechLead) == true
+        && Spec.Status is not (SpecificationStatus.InDevelopment or SpecificationStatus.Discarded);
+
+    /// <summary>Para voltar à mesma aba depois de confirmar a identidade.</summary>
+    private string ReauthUrl => RecentSignIn.Url($"/specs/{Id}?aba={ActiveTab}");
+
+    /// <summary>
+    /// Nulo quando o login é recente. Senão, o link para confirmar a identidade: a página o mostra antes de a
+    /// pessoa escrever, porque a confirmação recarrega a página.
+    /// </summary>
+    private string? ReauthBeforeSigning =>
+        RecentSignIn.IsRecent(User, AuthenticationSettings.RecentSignInWindow, Time.GetUtcNow()) ? null : ReauthUrl;
+
+    private bool SignedAsTechLead => Actor is not null
+        && Spec.ValidApprovals.Any(approval => approval.Role == PlatformRole.TechLead && approval.UserId == Actor.Id);
+
+    protected override async Task OnInitializedAsync()
+    {
+        User = (await AuthenticationState).User;
+        Actor = User.ToActor();
+        ActiveTab = TabQuery is "spec" or "perguntas" or "quality" or "assinaturas" or "revisoes" or "auditoria" or "card" ? TabQuery : "spec";
+        Detail = await Reader.GetAsync(Id, _disposed.Token);
+        NewCriticality = Detail?.Specification.Criticality;
+        Loaded = true;
+    }
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _ = RefreshLoopAsync();
+        }
+    }
+
+    /// <summary>
+    /// Acompanha a spec enquanto a página está aberta. O conteúdo novo só entra sozinho se a pessoa não estiver
+    /// digitando nada: quem vai assinar vê um aviso, e nunca uma troca silenciosa do que está lendo.
+    /// </summary>
+    private async Task RefreshLoopAsync()
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(5));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(_disposed.Token))
+            {
+                if (Busy || !await _loading.WaitAsync(0))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    var latest = await Reader.GetAsync(Id, _disposed.Token);
+                    if (latest is null || Detail is null || latest.Specification.Version == Spec.Version)
+                    {
+                        // Sem mudança na spec; a execução pode ter andado.
+                        if (latest is not null && Detail is not null)
+                        {
+                            Detail = latest;
+                        }
+                    }
+                    else if (!Drafts.HasAny && !ConfirmStart && Spec.Status is SpecificationStatus.Drafting
+                        or SpecificationStatus.Clarifying or SpecificationStatus.QualityReview or SpecificationStatus.InDevelopment)
+                    {
+                        // Os agentes estão trabalhando: acompanhar ao vivo é o esperado.
+                        Show(latest);
+                    }
+                    else
+                    {
+                        Latest = latest;
+                    }
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    Logger.LogWarning(exception, "Não foi possível atualizar a spec {Id}.", Id);
+                }
+                finally
+                {
+                    _loading.Release();
+                }
+
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // A aba foi fechada.
+        }
+    }
+
+    private void Show(SpecDetail detail)
+    {
+        Detail = detail;
+        Latest = null;
+        ConfirmStart = false;
+        NewCriticality = detail.Specification.Criticality;
+    }
+
+    private void ApplyLatest()
+    {
+        if (Latest is not null)
+        {
+            Show(Latest);
+        }
+    }
+
+    private void BeginEdit()
+    {
+        if (Spec.CurrentRevision is { } revision)
+        {
+            Drafts.EditText = SpecText.Render(revision.Document);
+            Drafts.EditReason = "";
+        }
+    }
+
+    private void CancelEdit()
+    {
+        Drafts.EditText = null;
+        Drafts.EditReason = "";
+    }
+
+    private Task AnswerAsync((Guid QuestionId, string Answer) input) =>
+        RunAsync(() => Actions.AnswerAsync(Id, Spec.Version, User, input.QuestionId, input.Answer), "Resposta salva.",
+            () => Drafts.Answers.Remove(input.QuestionId));
+
+    private Task SubmitAnswersAsync() =>
+        RunAsync(() => Actions.SubmitAnswersAsync(Id, Spec.Version, User), "Respostas enviadas. O agente de clarify vai atualizar a spec.");
+
+    private Task AskAsync(string question) =>
+        RunAsync(() => Actions.AskQuestionAsync(Id, Spec.Version, User, question), "Pergunta adicionada.", () => Drafts.Question = "");
+
+    private Task EditAsync(SpecDocument document) =>
+        RunAsync(() => Actions.EditAsync(Id, Spec.Version, User, document, Drafts.EditReason),
+            "Revisão salva. As assinaturas foram invalidadas e a spec voltou ao quality.", CancelEdit);
+
+    private Task RequestClarificationAsync() =>
+        RunAsync(() => Actions.RequestClarificationAsync(Id, Spec.Version, User), "Pedido enviado ao agente de clarify.");
+
+    private Task ChangeCriticalityAsync()
+    {
+        if (NewCriticality is not { } target || Spec.Criticality is not { } current)
+        {
+            return Task.CompletedTask;
+        }
+
+        return RunAsync(
+            () => Actions.ChangeCriticalityAsync(Id, Spec.Version, User, target, Drafts.CriticalityJustification, lowering: target < current),
+            "Criticidade alterada.", () => Drafts.CriticalityJustification = "");
+    }
+
+    private Task ApproveAsync(PlatformRole role) =>
+        RunAsync(() => Actions.ApproveAsync(Id, Spec.Version, User, role, Drafts.SignatureComment),
+            $"Assinatura registrada como {Labels.Role(role)}.", () => Drafts.SignatureComment = "");
+
+    private Task RejectAsync(PlatformRole role) =>
+        RunAsync(() => Actions.RejectAsync(Id, Spec.Version, User, role, Drafts.SignatureComment),
+            "Spec rejeitada. As assinaturas caíram e o agente de clarify vai tratar o motivo.", () => Drafts.SignatureComment = "");
+
+    private Task StartAsync() =>
+        RunAsync(() => Actions.StartAsync(Id, Spec.Version, User), "Desenvolvimento iniciado. A squad pega a spec em instantes.");
+
+    private Task RetryDevelopmentAsync() =>
+        RunAsync(() => Actions.RetryDevelopmentAsync(Id, Spec.Version, User), "Nova execução de desenvolvimento pedida.");
+
+    private Task RetryStageAsync() =>
+        RunAsync(() => Actions.RetryStageAsync(Id, Spec.Version, User), "A etapa vai ser tentada de novo.");
+
+    private Task DiscardAsync() =>
+        RunAsync(() => Actions.DiscardAsync(Id, Spec.Version, User, Drafts.DiscardReason), "Spec descartada.", () => Drafts.DiscardReason = "");
+
+    /// <summary>Executa uma decisão e recarrega a spec. Os erros de regra aparecem na página, sem perder o que foi digitado.</summary>
+    private async Task RunAsync(Func<Task> action, string success, Action? onSuccess = null)
+    {
+        Busy = true;
+        Error = null;
+        Success = null;
+        NeedsReauthentication = false;
+        await _loading.WaitAsync(_disposed.Token);
+        try
+        {
+            await action();
+            onSuccess?.Invoke();
+            Success = success;
+            if (await Reader.GetAsync(Id, _disposed.Token) is { } detail)
+            {
+                Show(detail);
+            }
+        }
+        catch (RecentSignInRequiredException exception)
+        {
+            NeedsReauthentication = true;
+            ReauthMessage = exception.Message;
+        }
+        catch (SpecificationRuleException exception)
+        {
+            Error = exception.Message;
+        }
+        catch (SpecificationConcurrencyException exception)
+        {
+            Error = exception.Message;
+            Latest = await Reader.GetAsync(Id, _disposed.Token);
+        }
+        finally
+        {
+            _loading.Release();
+            Busy = false;
+        }
+    }
+
+    public void Dispose() => _disposed.Cancel();
+}

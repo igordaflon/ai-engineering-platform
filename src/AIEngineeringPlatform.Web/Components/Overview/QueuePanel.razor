@@ -1,0 +1,68 @@
+@{
+    var automation = Data.Automation;
+}
+<div class="card">
+    <h2>@(automation.QueueLabel is { } label ? $"Fila: {label}" : "Fila")</h2>
+    <p class="sub">
+        @(automation.IsRunning
+            ? $"Projetos {string.Join(", ", automation.Projects.Select(project => project.Project))}. A squad pega a spec do topo, uma por vez."
+            : automation.Notice ?? "Automação desligada.")
+    </p>
+    <ol class="list">
+        @if (automation.IsRunning && automation.Queue.Count == 0)
+        {
+            <li class="mut">Nenhuma spec na fila.</li>
+        }
+        @for (var i = 0; i < automation.Queue.Count; i++)
+        {
+            var card = automation.Queue[i];
+            <li>
+                <span class="n">@(i + 1)</span>
+                <a class="k" href="@card.Url" target="_blank" rel="noopener">@card.Key</a>
+                <span class="tt" title="@card.Title">@card.Title</span>
+            </li>
+        }
+    </ol>
+    @if (automation.Skipped.Count > 0)
+    {
+        <div class="subhead">Não puderam ser iniciados</div>
+        <ul class="list">
+            @foreach (var skipped in automation.Skipped)
+            {
+                <li>
+                    <a class="k" href="@skipped.Url" target="_blank" rel="noopener">@skipped.Key</a>
+                    <span class="msg">@skipped.Reason</span>
+                </li>
+            }
+        </ul>
+    }
+    <div class="subhead">Atividade</div>
+    <ul class="list feed">
+        @if (automation.Events.Count == 0)
+        {
+            <li class="mut">Sem atividade nesta sessão.</li>
+        }
+        @foreach (var entry in automation.Events.Take(12))
+        {
+            <li>
+                <time datetime="@entry.At.ToString("O")">@Format.Time(entry.At)</time>
+                <span class="msg">
+                    <Badge Info="@Format.Event(entry.Kind)" IconOnly="true" />
+                    @if (entry.Url is null)
+                    {
+                        @entry.Message
+                    }
+                    else
+                    {
+                        <a href="@entry.Url" target="_blank" rel="noopener">@entry.Message</a>
+                    }
+                </span>
+            </li>
+        }
+    </ul>
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public DashboardOverview Data { get; set; } = default!;
+}

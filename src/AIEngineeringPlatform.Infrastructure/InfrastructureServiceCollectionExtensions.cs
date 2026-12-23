@@ -8,6 +8,7 @@ using AIEngineeringPlatform.Core.Integrations;
 using AIEngineeringPlatform.Infrastructure.Integrations.GitHub;
 using AIEngineeringPlatform.Infrastructure.Integrations.Jira;
 using AIEngineeringPlatform.Infrastructure.Persistence;
+using AIEngineeringPlatform.Core.Specifications;
 using AIEngineeringPlatform.Core.Workspaces;
 using AIEngineeringPlatform.Infrastructure.Projects;
 using AIEngineeringPlatform.Infrastructure.Workspaces;
@@ -27,6 +28,18 @@ public static class InfrastructureServiceCollectionExtensions
 
         services.Configure<SquadOptions>(configuration.GetSection(SquadOptions.SectionName));
         services.Configure<AutomationOptions>(configuration.GetSection(AutomationOptions.SectionName));
+        services.Configure<ApprovalOptions>(configuration.GetSection(ApprovalOptions.SectionName));
+        services.AddSingleton(provider =>
+        {
+            try
+            {
+                return ApprovalPolicy.FromOptions(provider.GetRequiredService<IOptions<ApprovalOptions>>().Value);
+            }
+            catch (InvalidOperationException exception)
+            {
+                throw new PlatformConfigurationException(exception.Message);
+            }
+        });
         services.AddSingleton<IProjectContextLoader, ProjectContextLoader>();
         services.AddSingleton<IWorkspaceManager, GitWorkspaceManager>();
         services.AddSingleton<ICommandRunner, ShellCommandRunner>();
@@ -44,6 +57,9 @@ public static class InfrastructureServiceCollectionExtensions
         this IServiceProvider services, CancellationToken cancellationToken = default)
     {
         services.GetRequiredService<AgentProviderResolver>();
+
+        // Uma política de aprovação inválida impede a plataforma de subir, em vez de falhar na primeira assinatura.
+        services.GetRequiredService<ApprovalPolicy>();
 
         var databasePath = services.GetRequiredService<IOptions<PersistenceOptions>>().Value.ResolveDatabasePath();
         Directory.CreateDirectory(Path.GetDirectoryName(databasePath)!);
@@ -66,6 +82,7 @@ public static class InfrastructureServiceCollectionExtensions
             options.UseSqlite($"Data Source={persistence.ResolveDatabasePath()}");
         });
         services.AddScoped<IExecutionRepository, ExecutionRepository>();
+        services.AddScoped<ISpecificationRepository, SpecificationRepository>();
     }
 
     private static void AddAiProviders(IServiceCollection services, IConfiguration configuration)

@@ -1,0 +1,5 @@
+@* Um formulário comum, com antiforgery: funciona tanto na página estática quanto no circuito. *@
+<form method="post" action="/auth/logout" class="logout" data-enhance="false">
+    <AntiforgeryToken />
+    <button type="submit" class="ghost">Sair</button>
+</form>

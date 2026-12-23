@@ -3,15 +3,28 @@ using System.Text.RegularExpressions;
 namespace AIEngineeringPlatform.Core.Configuration;
 
 /// <summary>
-/// Automação pelo quadro do Jira (seção "Automation"): o comando serve pega os cards de
-/// <see cref="ReadyStatus"/>, um por vez, e os entrega à squad.
+/// Automação pelo quadro do Jira (seção "Automation"). O card entra pela coluna <see cref="SpecRequestStatus"/>,
+/// que só gera a spec. Nenhuma coluna dispara o desenvolvimento: ele começa pelo painel, depois das assinaturas,
+/// e o quadro só reflete o estado.
 /// </summary>
 public sealed partial class AutomationOptions
 {
     public const string SectionName = "Automation";
 
-    /// <summary>Coluna de onde a squad pega os cards.</summary>
-    public string ReadyStatus { get; set; } = "Pronto para IA";
+    /// <summary>
+    /// Coluna em que a PO ou o Tech Lead colocam o card para gerar a spec. Só gera o rascunho, sem escrever
+    /// código: o desenvolvimento só começa depois das assinaturas, pelo painel.
+    /// </summary>
+    public string SpecRequestStatus { get; set; } = "Gerar spec";
+
+    /// <summary>Status do card enquanto a spec é escrita, esclarecida e revisada.</summary>
+    public string SpecInProgressStatus { get; set; } = "Em especificação";
+
+    /// <summary>Status do card quando a spec passou no quality e aguarda as assinaturas.</summary>
+    public string AwaitingApprovalStatus { get; set; } = "Aguardando aprovação";
+
+    /// <summary>Status do card quando todas as assinaturas foram dadas e falta o Tech Lead iniciar.</summary>
+    public string ApprovedStatus { get; set; } = "Aprovada";
 
     /// <summary>Status do card enquanto a squad trabalha nele. Tirar o card da fila evita que ele seja pego de novo.</summary>
     public string InProgressStatus { get; set; } = "Em desenvolvimento";
@@ -52,7 +65,9 @@ public sealed partial class AutomationOptions
 
         foreach (var (name, value) in new[]
         {
-            (nameof(ReadyStatus), ReadyStatus), (nameof(InProgressStatus), InProgressStatus), (nameof(FailureStatus), FailureStatus),
+            (nameof(InProgressStatus), InProgressStatus), (nameof(FailureStatus), FailureStatus),
+            (nameof(SpecRequestStatus), SpecRequestStatus), (nameof(SpecInProgressStatus), SpecInProgressStatus),
+            (nameof(AwaitingApprovalStatus), AwaitingApprovalStatus), (nameof(ApprovedStatus), ApprovedStatus),
         })
         {
             if (string.IsNullOrWhiteSpace(value))

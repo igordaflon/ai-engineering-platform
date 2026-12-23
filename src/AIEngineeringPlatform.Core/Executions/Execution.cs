@@ -48,6 +48,12 @@ public sealed class Execution
 
     public bool? PullRequestIsDraft { get; private set; }
 
+    /// <summary>Spec aprovada de onde a execução de desenvolvimento partiu.</summary>
+    public Guid? SpecificationId { get; private set; }
+
+    /// <summary>Hash da revisão aprovada que a execução recebeu: liga o código às assinaturas.</summary>
+    public string? SpecContentHash { get; private set; }
+
     public IReadOnlyList<AgentExecution> AgentExecutions => _agentExecutions;
 
     public TimeSpan? Duration => CompletedAt - StartedAt;
@@ -57,10 +63,19 @@ public sealed class Execution
     /// <summary>Consumo somado de todas as etapas.</summary>
     public TokenUsage TotalUsage => TokenUsage.Sum(_agentExecutions.Select(agent => agent.Usage));
 
-    public static Execution Create(string workflowName, string originalRequest, string? workItemKey = null)
+    public static Execution Create(
+        string workflowName,
+        string originalRequest,
+        string? workItemKey = null,
+        Guid? specificationId = null,
+        string? specContentHash = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(workflowName);
         ArgumentException.ThrowIfNullOrWhiteSpace(originalRequest);
+        if ((specificationId is null) != string.IsNullOrWhiteSpace(specContentHash))
+        {
+            throw new ArgumentException("A spec e o hash da revisão aprovada vêm juntos.", nameof(specContentHash));
+        }
 
         return new Execution
         {
@@ -68,6 +83,8 @@ public sealed class Execution
             WorkflowName = workflowName,
             OriginalRequest = originalRequest.Trim(),
             WorkItemKey = string.IsNullOrWhiteSpace(workItemKey) ? null : workItemKey.Trim(),
+            SpecificationId = specificationId,
+            SpecContentHash = specContentHash,
             Status = ExecutionStatus.Pending,
             CreatedAt = DateTimeOffset.UtcNow,
         };

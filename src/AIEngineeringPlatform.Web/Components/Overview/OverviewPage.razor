@@ -1,0 +1,233 @@
+@page "/"
+@attribute [Authorize(Policy = PlatformPolicies.Overview)]
+@implements IDisposable
+@inject OverviewReader Reader
+@inject NavigationManager Navigation
+@inject ILogger<OverviewPage> Logger
+
+<PageTitle>Visão geral · AI Squad</PageTitle>
+
+<main class="wrap">
+    <h1 class="visually-hidden">Visão geral</h1>
+    <div class="live" role="status" aria-live="polite">
+        <span class="dot @Live.Kind"></span><span>@Live.Text</span>
+    </div>
+
+    @if (Data is { } data)
+    {
+        @if (data.Providers.All(provider => provider.IsSimulated))
+        {
+            <div class="banner sim">Modo de simulação: os agentes usam respostas geradas localmente, sem IA. Execuções novas não têm custo nem tokens.</div>
+        }
+        else if (data.Providers.Any(provider => provider.IsSimulated))
+        {
+            <div class="banner sim">Agentes em simulação: @string.Join(", ", data.Providers.Where(provider => provider.IsSimulated).Select(provider => provider.Label)).</div>
+        }
+        @if (data.Automation.LastError is { } automationError)
+        {
+            <div class="banner err">@automationError (@Format.Ago(data.Automation.LastErrorAt, data.GeneratedAt))</div>
+        }
+    }
+
+    <div class="filters" role="group" aria-label="Filtros do painel">
+        <div class="seg" role="group" aria-label="Período">
+            @foreach (var (days, label) in Periods)
+            {
+                <button type="button" aria-pressed="@(Days == days ? "true" : "false")" @onclick="() => SetPeriodAsync(days)">@label</button>
+            }
+        </div>
+        <FluentCheckbox Value="IncludeSimulated" ValueChanged="SetSimulatedAsync" Label="Incluir execuções simuladas" />
+        @if (Data is { Filter: { IncludeSimulated: false, HiddenSimulated: > 0 } filter })
+        {
+            <span class="mut">@Format.Number(filter.HiddenSimulated) execuções simuladas ocultas</span>
+        }
+        @if (Data is not null)
+        {
+            <span class="updated">Atualizado às @Format.Time(Data.GeneratedAt)</span>
+        }
+    </div>
+
+    @if (Data is { } overview)
+    {
+        <section class="grid now">
+            <RunningPanel Data="overview" OnOpen="OpenAsync" />
+            <QueuePanel Data="overview" />
+        </section>
+        <KpiTiles Kpis="overview.Kpis" />
+        <section class="grid charts">
+            <DailyChart Days="overview.Daily" />
+            <CostChart Costs="overview.CostByAgent" />
+        </section>
+        <HistoryTable Rows="overview.Recent" IncludeSimulated="IncludeSimulated" OnOpen="OpenAsync" />
+    }
+    else if (LoadError is null)
+    {
+        <p class="empty">Carregando…</p>
+    }
+</main>
+
+<FluentDialog Hidden="Selected is null" HiddenChanged="OnHiddenChanged" Modal="true" TrapFocus="true" PreventScroll="true"
+              AriaLabel="@(Selected is null ? "Execução" : Title(Selected))" Class="detail">
+    @if (Selected is { } execution)
+    {
+        <div class="dhead">
+            <div>
+                <h3>@Title(execution)</h3>
+                <div class="mut">Execução @execution.Id</div>
+            </div>
+            <FluentButton Appearance="Appearance.Stealth" aria-label="Fechar" OnClick="CloseAsync">✕</FluentButton>
+        </div>
+        <div class="dbody">
+            <ExecutionDetail Execution="execution" />
+        </div>
+    }
+</FluentDialog>
+
+@code {
+    private static readonly TimeSpan RefreshInterval = TimeSpan.FromSeconds(4);
+
+    private static readonly (int Days, string Label)[] Periods = [(7, "7 dias"), (30, "30 dias"), (90, "90 dias"), (0, "Tudo")];
+
+    private readonly CancellationTokenSource _disposed = new();
+    private readonly SemaphoreSlim _loading = new(1, 1);
+
+    [SupplyParameterFromQuery(Name = "dias")]
+    private int? DaysQuery { get; set; }
+
+    [SupplyParameterFromQuery(Name = "simuladas")]
+    private int? SimulatedQuery { get; set; }
+
+    [SupplyParameterFromQuery(Name = "execucao")]
+    private Guid? ExecutionQuery { get; set; }
+
+    private int Days { get; set; } = 30;
+
+    private bool IncludeSimulated { get; set; }
+
+    private DashboardOverview? Data { get; set; }
+
+    private ExecutionView? Selected { get; set; }
+
+    private string? LoadError { get; set; }
+
+    private (string Kind, string Text) Live => LoadError is not null
+        ? ("err", "Sem conexão com a plataforma")
+        : Data?.Automation is not { } automation
+            ? ("off", "Conectando…")
+            : automation.LastError is not null
+                ? ("err", "Automação com erro: veja o aviso abaixo")
+                : automation.IsRunning
+                    ? ("on", $"Automação ligada · Jira consultado {Format.Ago(automation.LastPollAt, Data.GeneratedAt)}")
+                    : ("off", "Automação desligada");
+
+    protected override async Task OnInitializedAsync()
+    {
+        Days = DaysQuery is 7 or 30 or 90 or 0 ? DaysQuery.Value : 30;
+        IncludeSimulated = SimulatedQuery == 1;
+        await LoadAsync();
+        if (ExecutionQuery is { } id)
+        {
+            Selected = await Reader.GetExecutionAsync(id, _disposed.Token);
+        }
+    }
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        // Só no circuito: a renderização prévia termina logo e não deve deixar um timer rodando.
+        if (firstRender)
+        {
+            _ = RefreshLoopAsync();
+        }
+    }
+
+    private async Task RefreshLoopAsync()
+    {
+        using var timer = new PeriodicTimer(RefreshInterval);
+        try
+        {
+            while (await timer.WaitForNextTickAsync(_disposed.Token))
+            {
+                await LoadAsync();
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // A aba foi fechada.
+        }
+    }
+
+    /// <param name="wait">Uma mudança de filtro espera a consulta em andamento; a atualização automática, não.</param>
+    private async Task LoadAsync(bool wait = false)
+    {
+        if (wait)
+        {
+            await _loading.WaitAsync(_disposed.Token);
+        }
+        else if (!await _loading.WaitAsync(0))
+        {
+            return;
+        }
+
+        try
+        {
+            Data = await Reader.GetOverviewAsync(Days, IncludeSimulated, _disposed.Token);
+            LoadError = null;
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            Logger.LogWarning(exception, "Não foi possível montar a visão geral.");
+            LoadError = exception.Message;
+        }
+        finally
+        {
+            _loading.Release();
+        }
+    }
+
+    private async Task SetPeriodAsync(int days)
+    {
+        Days = days;
+        UpdateQuery();
+        await LoadAsync(wait: true);
+    }
+
+    private async Task SetSimulatedAsync(bool value)
+    {
+        IncludeSimulated = value;
+        UpdateQuery();
+        await LoadAsync(wait: true);
+    }
+
+    private async Task OpenAsync(Guid id)
+    {
+        Selected = await Reader.GetExecutionAsync(id, _disposed.Token);
+        UpdateQuery();
+    }
+
+    private Task CloseAsync()
+    {
+        Selected = null;
+        UpdateQuery();
+        return Task.CompletedTask;
+    }
+
+    private Task OnHiddenChanged(bool hidden) => hidden ? CloseAsync() : Task.CompletedTask;
+
+    /// <summary>O endereço guarda os filtros e a execução aberta, para o link poder ser compartilhado.</summary>
+    private void UpdateQuery() => Navigation.NavigateTo(
+        Navigation.GetUriWithQueryParameters(new Dictionary<string, object?>
+        {
+            ["dias"] = Days == 30 ? null : Days,
+            ["simuladas"] = IncludeSimulated ? 1 : null,
+            ["execucao"] = Selected?.Id,
+        }),
+        replace: true);
+
+    private static string Title(ExecutionView execution) =>
+        (execution.WorkItemKey is null ? "" : execution.WorkItemKey + ": ") + execution.Title;
+
+    // Só cancela: o laço de atualização ainda pode estar usando o token e o semáforo. Nenhum dos dois
+    // segura recurso do sistema nesse uso.
+    public void Dispose() => _disposed.Cancel();
+}

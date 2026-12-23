@@ -9,4 +9,7 @@
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
     <PackageReference Include="Microsoft.Extensions.Options.ConfigurationExtensions" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="AIEngineeringPlatform.Tests" />
+  </ItemGroup>
 </Project>

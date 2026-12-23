@@ -1,0 +1,63 @@
+@* O detalhe de uma execução: etapas, modelos, custo e o parecer da revisão. *@
+<div class="facts">
+    <span>Status <Badge Info="@Format.Status(Execution.Status)" /></span>
+    @if (Execution.FinalVerdict is { } verdict)
+    {
+        <span>Revisão <Badge Info="@Format.Verdict(verdict)" /></span>
+    }
+    <span>Duração <b>@Format.Duration(Execution.DurationSeconds)</b></span>
+    <span>Custo <b>@(Execution.IsSimulated ? "simulada" : Format.Money(Execution.Cost))</b></span>
+    <span>Tokens <b>@(Execution.Tokens is > 0 ? Format.Number(Execution.Tokens.Value) : "—")</b></span>
+    @if (Execution.PullRequestUrl is { } pullRequest)
+    {
+        <a href="@pullRequest" target="_blank" rel="noopener">Abrir pull request</a>
+    }
+    @if (Execution.WorkItemUrl is { } card)
+    {
+        <a href="@card" target="_blank" rel="noopener">Abrir card</a>
+    }
+</div>
+@if (Execution.ErrorMessage is { } error)
+{
+    <div class="error">@error</div>
+}
+<div class="tablewrap">
+    <table>
+        <thead>
+            <tr><th>#</th><th>Etapa</th><th>Status</th><th>Modelo</th><th class="num">Duração</th><th class="num">Tokens</th><th class="num">Custo</th></tr>
+        </thead>
+        <tbody>
+            @for (var i = 0; i < Execution.Steps.Count; i++)
+            {
+                var step = Execution.Steps[i];
+                <tr>
+                    <td class="mut">@(i + 1)</td>
+                    <td>@step.Label</td>
+                    <td><Badge Info="@Format.Status(step.Status)" /></td>
+                    <td class="mut">@(step.Provider == "Plataforma" ? "plataforma" : step.IsSimulated ? "simulado" : step.Model)</td>
+                    <td class="num">@Format.Duration(step.DurationSeconds)</td>
+                    <td class="num">@(step.Tokens is > 0 ? Format.Number(step.Tokens.Value) : "—")</td>
+                    <td class="num">@Format.Money(step.Cost)</td>
+                </tr>
+                @if (step.ErrorMessage is { } stepError)
+                {
+                    <tr><td></td><td colspan="6"><div class="error">@stepError</div></td></tr>
+                }
+            }
+        </tbody>
+    </table>
+</div>
+@if (Execution.Review is { } review)
+{
+    <div class="subhead">Parecer da revisão</div>
+    <p>@review.Summary</p>
+    @foreach (var finding in review.Findings)
+    {
+        <div class="finding"><b>@finding.Id</b> <Badge Info="@Format.Severity(finding.Severity)" /> @finding.Description</div>
+    }
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public ExecutionView Execution { get; set; } = default!;
+}

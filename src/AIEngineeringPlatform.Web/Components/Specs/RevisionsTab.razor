@@ -1,0 +1,89 @@
+@* As revisões, com quem criou e por quê, e a diferença entre duas delas. *@
+@{
+    var revisions = Spec.Revisions.OrderByDescending(revision => revision.Number).ToList();
+}
+<div class="tablewrap">
+    <table>
+        <thead><tr><th>Revisão</th><th>Autor</th><th>Motivo</th><th>Hash</th><th>Integridade</th><th>Criada</th></tr></thead>
+        <tbody>
+            @foreach (var revision in revisions)
+            {
+                <tr>
+                    <td><b>r@(revision.Number)</b></td>
+                    <td class="nowrap">@revision.AuthorName</td>
+                    <td class="wrapword">@revision.Reason</td>
+                    <td><code title="@revision.ContentHash">@SpecFormat.Hash(revision.ContentHash)</code></td>
+                    <td><Badge Info="@(revision.HasIntegrity() ? new("Íntegra", "b-good") : new("Conteúdo alterado fora da plataforma", "b-crit"))" /></td>
+                    <td class="mut nowrap">@Format.DateTime(revision.CreatedAt)</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+
+@if (revisions.Count >= 2)
+{
+    <div class="subhead">Comparar revisões</div>
+    <div class="filters">
+        <label class="field">De
+            <select @bind="From">
+                @foreach (var revision in revisions)
+                {
+                    <option value="@revision.Number">r@(revision.Number)</option>
+                }
+            </select>
+        </label>
+        <label class="field">Para
+            <select @bind="To">
+                @foreach (var revision in revisions)
+                {
+                    <option value="@revision.Number">r@(revision.Number)</option>
+                }
+            </select>
+        </label>
+    </div>
+    @if (Spec.Revisions.FirstOrDefault(revision => revision.Number == From) is { } before
+        && Spec.Revisions.FirstOrDefault(revision => revision.Number == To) is { } after)
+    {
+        var diff = LineDiff.Compare(SpecText.Render(before.Document), SpecText.Render(after.Document));
+        <pre class="diff" aria-label="Diferença entre r@(From) e r@(To)">@foreach (var line in diff)
+        {<span class="@LineClass(line.Kind)">@Prefix(line.Kind)@line.Text
+</span>}</pre>
+    }
+}
+
+@code {
+    private int? _from;
+    private int? _to;
+
+    [Parameter, EditorRequired]
+    public Specification Spec { get; set; } = default!;
+
+    private int Latest => Spec.Revisions.Max(revision => revision.Number);
+
+    private int From
+    {
+        get => _from ?? Latest - 1;
+        set => _from = value;
+    }
+
+    private int To
+    {
+        get => _to ?? Latest;
+        set => _to = value;
+    }
+
+    private static string LineClass(DiffKind kind) => kind switch
+    {
+        DiffKind.Added => "add",
+        DiffKind.Removed => "del",
+        _ => "same",
+    };
+
+    private static string Prefix(DiffKind kind) => kind switch
+    {
+        DiffKind.Added => "+ ",
+        DiffKind.Removed => "− ",
+        _ => "  ",
+    };
+}
