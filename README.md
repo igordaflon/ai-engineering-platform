@@ -10,6 +10,8 @@ Com `--repo`, a squad trabalha no código de verdade, numa cópia isolada do rep
 4. O resultado vira um commit, pronto para a revisão humana.
 5. Com `--pr`, a branch vai para o GitHub e a squad abre um pull request. Com `--jira`, a demanda vem de um card do Jira, e o card vai para "Aguardando validação" depois do PR.
 
+Com `serve`, tudo isso fica automático: a squad pega os cards da coluna "Pronto para IA", um por vez. Um painel web mostra a execução em andamento, etapa por etapa, a fila e os indicadores: PRs abertos, taxa de conclusão, aprovação na primeira revisão, tempo e custo por card.
+
 Os agentes seguem a **constitution** do repositório alvo e o **perfil de stack** da plataforma, e não são de uma stack específica.
 
 O MVP roda localmente, por linha de comando, com dois provedores:
@@ -53,6 +55,8 @@ As mesmas ações existem como comandos diretos:
 | `show <nº ou id> --json` | Mostra o conteúdo exato que cada agente recebeu e produziu |
 | `new "<demanda>" --repo <pasta ou URL> --pr` | Como o `new` com repositório, e no final envia a branch e abre um pull request no GitHub |
 | `new --jira <card> --repo <pasta ou URL>` | Usa o card do Jira como demanda, abre o pull request e move o card para validação. Aceita a chave (`KAN-12`) ou o link do card |
+| `serve` | Automação: consome a coluna "Pronto para IA" do Jira e abre o painel web. Veja [Automação pelo quadro do Jira](#automação-pelo-quadro-do-jira) |
+| `dashboard` | Abre só o painel web, sem automação. Mostra também as execuções iniciadas pela CLI, ao vivo |
 
 Exemplo:
 
@@ -88,6 +92,13 @@ A configuração fica em [appsettings.json](src/AIEngineeringPlatform.Cli/appset
 | `Jira:Email` e `Jira:ApiToken` | Credenciais do Jira. Vazias, valem as variáveis `JIRA_EMAIL` e `JIRA_API_TOKEN` |
 | `GitHub:Token` | Token do GitHub. Vazio, vale a variável `GITHUB_TOKEN` |
 | `GitHub:Repository` | Repositório de destino do PR (`dono/nome`). Vazio, é deduzido pela URL em `--repo` ou pelo remote `origin` da pasta local |
+| `Automation:Repositories:<projeto>` | Repositório (pasta ou URL) de cada projeto do Jira, como `"KAN": "https://github.com/dono/repo.git"`. Só os projetos listados são consumidos pelo `serve` |
+| `Automation:ReadyStatus` | Coluna de onde a squad pega os cards (`Pronto para IA`) |
+| `Automation:InProgressStatus` | Status do card enquanto a squad trabalha (`Em desenvolvimento`) |
+| `Automation:FailureStatus` | Status do card quando a execução falha ou termina sem alterações (`Falha na IA`) |
+| `Automation:PollIntervalSeconds` | Intervalo entre consultas ao Jira com a fila vazia (30) |
+| `Automation:DashboardUrl` | Endereço do painel para os links nos comentários do card. Vazio, o comentário vai sem link |
+| `Dashboard:Url` | Endereço em que o painel escuta (`http://localhost:5080`) |
 | `AI:Demo:ResponseDelayMilliseconds` | Pausa por resposta simulada, para o progresso ficar visível |
 | `AI:Demo:FailAgent` | Agente que deve falhar, para validar o tratamento de erros |
 | `AI:Demo:ForceChangesRequired` | Faz a primeira revisão pedir ajustes, para demonstrar a rodada de correção |
@@ -139,6 +150,49 @@ dotnet run --project src/AIEngineeringPlatform.Cli -- new --jira KAN-12 --repo h
 
 Se a squad não alterar nenhum arquivo, não há commit, PR nem mudança no card.
 
+## Automação pelo quadro do Jira
+
+Com o `serve`, o time só move o card para "Pronto para IA". A squad faz o resto:
+
+| Momento | Card no Jira | Painel |
+|---|---|---|
+| Card entra em "Pronto para IA" | Aparece na fila, na ordem do quadro | Fila, com a posição de cada card |
+| A squad pega o card do topo | Vai para "Em desenvolvimento" e recebe o comentário "A AI Squad começou a trabalhar neste card" | "Agora", com cada etapa concluída, em andamento ou prevista, o tempo e o custo até ali |
+| PR aberto | Vai para "Aguardando validação", com o link do PR e o consumo (como no `--jira`) | Entra no histórico e nos indicadores |
+| Falha, ou nenhuma alteração | Vai para "Falha na IA", com o erro, a etapa e o consumo | Histórico com o erro e a etapa |
+| Plataforma encerrada no meio (Ctrl+C) | Volta para "Pronto para IA", para ser retomado | Execução cancelada |
+
+Um card por vez. O card sai da fila antes de a squad começar, então não é pego duas vezes. Se ele não puder ir para "Em desenvolvimento" (fluxo do quadro sem essa transição), ele fica na fila. O painel mostra o motivo, e a plataforma tenta de novo em 15 minutos.
+
+**Para ligar:**
+
+1. No quadro, crie os status "Pronto para IA", "Em desenvolvimento" e "Falha na IA", ou ajuste os nomes em `Automation:*`. O fluxo precisa permitir as transições Pronto para IA → Em desenvolvimento → Aguardando validação ou Falha na IA, e Em desenvolvimento → Pronto para IA.
+2. Configure o repositório de cada projeto. Ele fica no `appsettings.json` ou nos User Secrets:
+
+   ```
+   dotnet user-secrets set "Automation:Repositories:KAN" "https://github.com/<dono>/<repo>.git" --project src/AIEngineeringPlatform.Cli
+   ```
+
+3. Com as credenciais do Jira e do GitHub definidas (veja acima), execute:
+
+   ```
+   dotnet run --project src/AIEngineeringPlatform.Cli -- serve
+   ```
+
+4. Abra o painel em http://localhost:5080. O terminal também mostra o andamento.
+
+**O painel** se atualiza sozinho a cada 4 segundos, então pode ficar aberto numa TV. Ele tem:
+- filtro de período (7, 30 e 90 dias ou tudo) e a opção de incluir execuções simuladas;
+- indicadores: PRs abertos, taxa de conclusão (concluídas sobre concluídas e com falha), aprovação na primeira revisão, tempo típico por card (mediana), custo por PR (inclui as execuções com falha) e custo total;
+- gráficos de execuções por dia e de custo por agente, com a tabela dos dados;
+- histórico com o detalhe de cada execução: etapas, modelo, duração, tokens, custo e parecer da revisão.
+
+O link `?execucao=<id>` abre direto o detalhe de uma execução, e `?dias=7&simuladas=1` fixa os filtros.
+
+Nada no painel é estimado além do custo, que vem da tabela de preços. Execuções simuladas ficam fora dos indicadores por padrão.
+
+> **Atenção:** o painel não tem login. Por padrão, ele só aceita conexões desta máquina. Para abri-lo numa TV, use `Dashboard:Url` = `http://0.0.0.0:5080`, só numa rede confiável: ele mostra o texto das demandas e os erros.
+
 ## Constitution e perfis de stack
 
 A squad não é de uma stack específica. Ela aprende o projeto por duas fontes:
@@ -168,9 +222,9 @@ Para começar, copie [templates/constitution.md](templates/constitution.md) para
 
 | Caminho | Conteúdo |
 |---|---|
-| `src/AIEngineeringPlatform.Cli` | Menu, comandos e apresentação |
+| `src/AIEngineeringPlatform.Cli` | Menu, comandos, apresentação e o painel web (`Dashboard/`) |
 | `src/AIEngineeringPlatform.Core` | Execuções, contratos dos agentes e de configuração |
-| `src/AIEngineeringPlatform.Agents` | Agentes, instruções, ferramentas e workflow |
+| `src/AIEngineeringPlatform.Agents` | Agentes, instruções, ferramentas, workflow e a automação pelo Jira (`Automation/`) |
 | `src/AIEngineeringPlatform.Infrastructure` | Provedores de IA, git, execução de comandos e persistência |
 | `profiles/` | Perfis de stack |
 | `templates/` | Template de constitution para os repositórios alvo |
@@ -179,7 +233,7 @@ Para começar, copie [templates/constitution.md](templates/constitution.md) para
 
 ## Tecnologias
 
-.NET 10, Microsoft Agent Framework 1.29, Microsoft.Extensions.AI, SDK oficial da Anthropic, EF Core 10 com SQLite e Spectre.Console. As versões ficam em [Directory.Packages.props](Directory.Packages.props).
+.NET 10, Microsoft Agent Framework 1.29, Microsoft.Extensions.AI, SDK oficial da Anthropic, EF Core 10 com SQLite, Spectre.Console e ASP.NET Core (painel). As versões ficam em [Directory.Packages.props](Directory.Packages.props).
 
 ## Mais informações
 

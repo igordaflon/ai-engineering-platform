@@ -26,6 +26,7 @@ public static class InfrastructureServiceCollectionExtensions
         AddAiProviders(services, configuration);
 
         services.Configure<SquadOptions>(configuration.GetSection(SquadOptions.SectionName));
+        services.Configure<AutomationOptions>(configuration.GetSection(AutomationOptions.SectionName));
         services.AddSingleton<IProjectContextLoader, ProjectContextLoader>();
         services.AddSingleton<IWorkspaceManager, GitWorkspaceManager>();
         services.AddSingleton<ICommandRunner, ShellCommandRunner>();
@@ -48,7 +49,12 @@ public static class InfrastructureServiceCollectionExtensions
         Directory.CreateDirectory(Path.GetDirectoryName(databasePath)!);
 
         await using var scope = services.CreateAsyncScope();
-        await scope.ServiceProvider.GetRequiredService<PlatformDbContext>().Database.MigrateAsync(cancellationToken);
+        var database = scope.ServiceProvider.GetRequiredService<PlatformDbContext>().Database;
+        await database.MigrateAsync(cancellationToken);
+
+        // WAL deixa o painel ler enquanto uma execução grava, em vez de esperar a escrita terminar.
+        // A opção fica gravada no arquivo do banco.
+        await database.ExecuteSqlRawAsync("PRAGMA journal_mode=WAL;", cancellationToken);
     }
 
     private static void AddPersistence(IServiceCollection services, IConfiguration configuration)

@@ -12,9 +12,9 @@ Cli ──► Agents ──────────► Core
 | Projeto | Responsabilidade | Não contém |
 |---|---|---|
 | `Core` | Ciclo de vida das execuções, contratos de entrada e saída dos agentes, contratos de configuração | Qualquer pacote externo |
-| `Agents` | Os cinco agentes, suas instruções, o workflow e o `FeatureDeliveryService` | Referência a provedor ou banco |
+| `Agents` | Os cinco agentes, suas instruções, o workflow, o `FeatureDeliveryService` e a automação pelo Jira | Referência a provedor ou banco |
 | `Infrastructure` | Provedores de IA, EF Core e SQLite | Referência a agentes ou workflow |
-| `Cli` | Composição das dependências, entrada e apresentação | Regras de negócio |
+| `Cli` | Composição das dependências, entrada e apresentação, inclusive o painel web | Regras de negócio |
 
 ## Fluxo de execução
 
@@ -139,6 +139,40 @@ Uma falha no push, no PR ou na transição encerra a execução como `Failed`. O
 | `HttpClient` próprio em cada integração | `IHttpClientFactory` | A CLI tem vida curta e duas integrações. Evita uma dependência a mais |
 | Só Jira Cloud e github.com | Data Center e GitHub Enterprise | É o ambiente do MVP. O endereço da API e o tipo de autenticação são os pontos a abrir |
 
+## Automação e painel
+
+O comando `serve` sobe um `WebApplication` com duas peças: o `SquadQueueWorker`, que consome a fila do Jira, e o painel. O `dashboard` sobe só o painel. Os demais comandos continuam no host genérico, sem servidor web.
+
+| Peça | Projeto | Responsabilidade |
+|---|---|---|
+| `AutomationOptions` | Core | Status da fila, de andamento e de falha, intervalo e repositório por projeto (seção `Automation`) |
+| `SquadQueueWorker` | Agents | `BackgroundService`: consulta a fila, move o card, roda o `FeatureDeliveryService` e trata o desfecho |
+| `SquadAutomationStatus` | Agents | Estado ao vivo, em memória: fila, card atual, cards ignorados e atividade recente |
+| `IWorkItemTracker.SearchByStatusAsync` e `MoveToAsync` | Core / Infrastructure | Busca por JQL (`POST /rest/api/3/search/jql`, `ORDER BY Rank`) e transição para qualquer status |
+| `IExecutionRepository.ListOverviewAsync` | Core / Infrastructure | Execuções com as etapas, sem as entradas e só com a saída das revisões |
+| `DashboardQuery` e `DashboardEndpoints` | Cli | Indicadores, séries e detalhe (`/api/overview`, `/api/executions/{id}`) e a página, embutida no executável |
+
+Ciclo de um card:
+
+1. A cada `PollIntervalSeconds`, o worker busca os cards dos projetos de `Automation:Repositories` em `ReadyStatus`, na ordem do quadro.
+2. Ele move o card do topo para `InProgressStatus` antes de qualquer outra coisa. É isso que impede que o card seja pego de novo, inclusive por uma segunda instância. Sem a transição, o card é ignorado por 15 minutos e o motivo aparece no painel.
+3. Ele comenta o início e chama o `FeatureDeliveryService` com o card, como o `new --jira`. O pré-voo, o PR, a transição para validação e o comentário final continuam no serviço.
+4. Desfechos que não terminam num PR: falha ou nenhuma alteração levam o card para `FailureStatus`, com o erro, a etapa e o consumo. Um cancelamento por encerramento da plataforma devolve o card para `ReadyStatus`.
+5. Em seguida, ele busca a fila de novo, sem esperar o intervalo.
+
+As atualizações do desfecho usam um prazo próprio de 60 segundos, e não o token de encerramento, para que o card seja atualizado mesmo durante o Ctrl+C. O `ShutdownTimeout` do host é de 90 segundos por isso.
+
+O painel lê o banco a cada 4 segundos, e o banco usa WAL para que essas leituras não esperem as gravações da execução. As execuções em andamento vêm do banco, e não do worker, por isso uma execução iniciada pela CLI também aparece ao vivo. Uma execução em andamento sem atividade há mais de 2 horas é marcada como provavelmente interrompida, sem alterar o banco.
+
+| Decisão | Alternativa considerada | Motivo |
+|---|---|---|
+| Consulta periódica ao Jira | Webhook do Jira ou Automation for Jira | Funciona numa máquina sem endereço público e sem configurar nada no Jira além das colunas. Um webhook pode disparar a mesma rotina depois |
+| Um card por vez | Execuções em paralelo | Custo e uso da máquina previsíveis, e build e testes do repositório sem concorrência |
+| Mover o card antes de executar | Controle só em memória | O quadro mostra que a squad pegou o card, e o estado sobrevive a um reinício |
+| Painel no próprio processo | Aplicação web separada | Um executável só, sem implantação. A API já separa os dados da página |
+| Indicadores só com dados registrados | Estimar horas economizadas | Cada número pode ser conferido no histórico. O custo é a única estimativa, pela tabela de preços |
+| Página embutida, sem framework de front-end | SPA com build próprio | Uma página, sem dependências e sem etapa de build. Textos do banco entram sempre como texto, nunca como HTML |
+
 ## Provedores de IA
 
 `IAiProvider` é a única abstração própria sobre IA. Ela informa o nome do provedor, se ele é simulado, e cria um `IChatClient` para um agente e modelo. Mensagens, streaming e ferramentas continuam nas abstrações oficiais.
@@ -234,6 +268,9 @@ dotnet ef migrations add <Nome> -p src/AIEngineeringPlatform.Infrastructure -s s
 - Uma execução com provedores reais e simulados aparece como simulada no histórico. A distinção por agente está nos detalhes.
 - O PR vai contra a branch em que a pasta local estava. Se ela tiver commits que não estão no GitHub, eles entram no PR. Se a branch não existir no GitHub, a abertura do PR falha.
 - Se o processo cair entre a abertura do PR e a transição do card, o card precisa ser movido à mão.
-- O push, o PR e a transição foram compilados e os erros de configuração foram testados, mas o fluxo completo ainda não foi executado contra o GitHub e o Jira.
+- O fluxo com `--jira` (push, PR, transição e comentário) foi executado contra o GitHub e o Jira Cloud. A automação do `serve` usa as mesmas operações e foi testada contra um Jira inacessível. A busca por JQL e as transições de andamento e de falha ainda precisam de uma execução contra o quadro real.
+- Com o `serve`, se o processo for encerrado à força (sem Ctrl+C), o card fica em "Em desenvolvimento" e precisa ser movido à mão.
+- O estado da automação (fila, cards ignorados e atividade) fica em memória e recomeça a cada `serve`. O histórico das execuções fica no banco.
+- O painel não tem autenticação. Por padrão, ele só escuta em `localhost`.
 - Não há testes automatizados nesta fase. A verificação segue o [roteiro manual](docs/validacao-manual.md).
 - Agent Skills não foram implementadas. Quando houver necessidade, a primeira opção é o mecanismo oficial do Agent Framework.

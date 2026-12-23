@@ -41,6 +41,10 @@ Antes da etapa 1, a plataforma confere o acesso ao GitHub e se o card pode ir pa
 
 Sem alterações, não há commit, e a publicação não acontece.
 
+## Disparo pelo quadro (`serve`)
+
+Com o comando `serve`, o workflow é disparado pela coluna "Pronto para IA", e não pela linha de comando. O card vai para "Em desenvolvimento" antes da etapa 1, e a execução é a mesma do `--jira`. Se ela falhar ou terminar sem alterações, o card vai para "Falha na IA", com o erro e a etapa. Os detalhes estão em [Automação pelo quadro do Jira](../README.md#automação-pelo-quadro-do-jira).
+
 ## Sem repositório
 
 As etapas 1 a 4 e 6 rodam sem ferramentas: o Developer apenas propõe a implementação, e o QA define cenários sem executá-los. Não há verificação, correção nem commit.

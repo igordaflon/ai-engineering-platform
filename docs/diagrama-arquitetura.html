@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arquitetura da plataforma</title>
+<meta name="claude:search" content="Diagrama de arquitetura no estilo C4 da AI Engineering Platform. Mostra o caminho de um card do Jira até o deploy: a plataforma com agentes no Microsoft Agent Framework, a infraestrutura com o provedor Anthropic e o MuleSoft AI Gateway previsto, o pull request no GitHub, a revisão humana e o pipeline de CI/CD. Diagrama de contêineres com caixas e setas rotuladas.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,600&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#fff,#10191e);--ink:light-dark(#121212,#e8eef1);--mut:light-dark(#56626a,#9aabb4);
+--pan:light-dark(#e3ecf0,#1b2a32);--box:light-dark(#fff,#142229);--red:light-dark(#e3120b,#ff5a4e);
+--sl:light-dark(#2e6f8e,#7fb6d1);--rule:light-dark(#121212,#3a4c56)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(24px,3.5vw,52px);padding-inline:max(5vw,16px)}
+.in{max-width:1240px;margin:0 auto}
+header{border-top:6px solid var(--ink)}
+.tab{display:inline-block;background:var(--red);color:#fff;font-size:13px;font-weight:600;padding:4px 10px;margin-bottom:14px}
+h1,h2{font-family:"Source Serif 4",Georgia,serif;font-weight:600;line-height:1.05;margin:0}
+h1{font-size:clamp(32px,4.4vw,50px);max-width:22ch}
+h2{font-size:clamp(24px,2.6vw,32px);margin-bottom:18px}
+.lead{font-size:17px;max-width:68ch;margin:14px 0 0;color:var(--mut)}
+figure{margin:0}
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+svg{display:block;width:100%;min-width:880px;height:auto;color:var(--ink);font-family:Inter,system-ui,sans-serif}
+figcaption{font-size:14px;color:var(--mut);max-width:80ch;margin-top:12px}
+.k{display:flex;flex-wrap:wrap;gap:8px 22px;font-size:14px;margin-top:10px;color:var(--mut)}
+.k span{display:inline-flex;align-items:center;gap:8px}
+.k i{display:inline-block;width:28px;border-top:2px solid var(--ink)}
+.k i.r{border-color:var(--red)}.k i.d{border-top:2px dashed var(--sl)}
+/* svg parts */
+.bd{fill:none;stroke:var(--sl);stroke-width:1.5;stroke-dasharray:6 5}
+.ext{fill:var(--pan);stroke:var(--rule);stroke-width:1}
+.box{fill:var(--box);stroke:var(--ink);stroke-width:1.4}
+.pill{fill:var(--pan);stroke:none}
+.plan{fill:var(--box);stroke:var(--sl);stroke-width:1.5;stroke-dasharray:5 4}
+.on{fill:var(--box);stroke:var(--red);stroke-width:2.2}
+.t{font-size:15px;font-weight:600;fill:currentColor}
+.s{font-size:12px;fill:var(--mut)}
+.p{font-size:11.5px;fill:currentColor}
+.a{font-size:11.5px;fill:currentColor}
+.gl{font-size:13px;font-weight:600;fill:var(--sl)}
+.ln{fill:none;stroke:currentColor;stroke-width:1.4}
+.lr{fill:none;stroke:var(--red);stroke-width:2}
+.ld{fill:none;stroke:var(--sl);stroke-width:1.5;stroke-dasharray:5 4}
+.rd{fill:var(--red)}.sf{fill:var(--sl)}
+/* lower */
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:28px 40px}
+.steps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:0;border-top:2px solid var(--ink)}
+.steps li{padding:14px 18px 16px 0;border-bottom:1px solid var(--pan);font-size:15px}
+.steps b{display:block;font-size:15px;margin-bottom:4px}
+.steps li.out b{color:var(--sl)}
+.panel{background:var(--pan)}
+.cols div{border-top:2px solid var(--ink);padding-top:12px}
+.cols h3{font-size:17px;margin:0 0 6px}
+.cols p{margin:0;font-size:15px;max-width:60ch}
+.cols .pl{border-top-color:var(--sl)}
+code{font-size:.92em;overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<header class="band">
+ <div class="in">
+  <span class="tab">Arquitetura</span>
+  <h1>Do card no Jira ao deploy, com a IA no meio</h1>
+  <p class="lead">A plataforma lê o card, uma squad de agentes escreve, testa e revisa o código, e o resultado vira um pull request. A partir do merge, quem assume é o pipeline de CI/CD do repositório alvo.</p>
+ </div>
+</header>
+
+<section class="band" style="padding-top:0">
+ <div class="in">
+ <figure>
+ <div class="scroll">
+ <svg viewBox="0 0 1060 700" role="img" aria-label="Diagrama de contêineres: o Jira alimenta a plataforma, cujos agentes no Microsoft Agent Framework chamam o Claude por meio do IAiProvider, com o MuleSoft AI Gateway previsto; a plataforma abre o PR no GitHub, que passa por revisão humana, CI/CD e deploy.">
+  <defs>
+   <marker id="ma" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="currentColor"/></marker>
+   <marker id="mr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="rd"/></marker>
+   <marker id="ms" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="sf"/></marker>
+  </defs>
+
+  <!-- Jira e time -->
+  <rect class="ext" x="16" y="64" width="160" height="110" rx="6"/>
+  <text class="t" x="32" y="94">Jira Cloud</text>
+  <text class="s" x="32" y="114">Sistema externo</text>
+  <text class="s" x="32" y="140">Colunas: Pronto para IA,</text>
+  <text class="s" x="32" y="156">Em desenvolvimento…</text>
+
+  <rect class="ext" x="16" y="266" width="160" height="76" rx="6"/>
+  <circle cx="44" cy="290" r="9" fill="none" stroke="currentColor" stroke-width="1.4"/>
+  <path d="M30,312 a14,10 0 0 1 28,0" fill="none" stroke="currentColor" stroke-width="1.4"/>
+  <text class="t" x="66" y="296">Time</text>
+  <text class="s" x="66" y="314">produto e devs</text>
+  <path class="ln" d="M96,266 V178" marker-end="url(#ma)"/>
+  <text class="a" x="104" y="226">cria e prioriza</text>
+  <text class="a" x="104" y="241">os cards</text>
+
+  <!-- Plataforma -->
+  <rect class="bd" x="250" y="24" width="540" height="520" rx="10"/>
+  <text class="gl" x="266" y="46">AI Engineering Platform · .NET</text>
+
+  <rect class="box" x="270" y="64" width="230" height="76" rx="6"/>
+  <text class="t" x="286" y="90">CLI e worker</text>
+  <text class="s" x="286" y="109">comandos new --jira e serve</text>
+  <text class="s" x="286" y="126">SquadQueueWorker</text>
+
+  <rect class="box" x="520" y="64" width="250" height="76" rx="6"/>
+  <text class="t" x="536" y="90">Painel web</text>
+  <text class="s" x="536" y="109">indicadores, custo e execuções</text>
+  <text class="s" x="536" y="126">localhost, lê o SQLite</text>
+
+  <path class="ln" d="M385,140 V182" marker-end="url(#ma)"/>
+  <text class="a" x="393" y="166">FeatureDeliveryService</text>
+
+  <rect class="box" x="270" y="184" width="500" height="150" rx="6"/>
+  <text class="t" x="286" y="210">Agentes</text>
+  <text class="s" x="358" y="210">Microsoft Agent Framework · WorkflowBuilder</text>
+  <line class="ln" x1="300" y1="260" x2="740" y2="260"/>
+  <g id="pills"></g>
+  <path class="ln" d="M722,276 V296 H482 V280" marker-end="url(#ma)"/>
+  <text class="a" x="520" y="316">pediu ajustes: uma rodada de correção</text>
+
+  <path class="ln" d="M520,334 V376" marker-end="url(#ma)"/>
+  <text class="a" x="528" y="360">IChatClient</text>
+
+  <rect class="box" x="270" y="378" width="500" height="148" rx="6"/>
+  <text class="t" x="286" y="402">Infraestrutura</text>
+  <text class="gl" x="296" y="434" style="fill:currentColor;font-weight:600">IAiProvider</text>
+  <text class="s" x="382" y="434">um provedor por agente</text>
+
+  <rect class="on" x="296" y="446" width="92" height="56" rx="5"/>
+  <text class="p" x="342" y="469" text-anchor="middle" style="font-weight:600;fill:var(--red)">Anthropic</text>
+  <text class="s" x="342" y="487" text-anchor="middle">em uso</text>
+  <rect class="plan" x="398" y="446" width="92" height="56" rx="5"/>
+  <text class="p" x="444" y="469" text-anchor="middle" style="font-weight:600;fill:var(--sl)">MuleSoft</text>
+  <text class="s" x="444" y="487" text-anchor="middle">previsto</text>
+  <rect class="ext" x="500" y="446" width="80" height="56" rx="5"/>
+  <text class="p" x="540" y="469" text-anchor="middle" style="font-weight:600">Demo</text>
+  <text class="s" x="540" y="487" text-anchor="middle">simulado</text>
+
+  <rect class="ext" x="600" y="414" width="154" height="28" rx="4"/>
+  <text class="p" x="612" y="432">SQLite · histórico</text>
+  <rect class="ext" x="600" y="448" width="154" height="28" rx="4"/>
+  <text class="p" x="612" y="466">Git e comandos</text>
+  <rect class="ext" x="600" y="482" width="154" height="28" rx="4"/>
+  <text class="p" x="612" y="500">Clientes Jira e GitHub</text>
+
+  <!-- Jira <-> plataforma -->
+  <path class="ln" d="M176,94 H268" marker-end="url(#ma)"/>
+  <text class="a" x="213" y="87" text-anchor="middle">lê a fila</text>
+  <path class="ln" d="M270,126 H178" marker-end="url(#ma)"/>
+  <text class="a" x="213" y="119" text-anchor="middle">move card</text>
+
+  <!-- Modelos -->
+  <path class="lr" d="M342,502 V594" marker-end="url(#mr)"/>
+  <text class="a" x="350" y="568" style="fill:var(--red)">HTTPS</text>
+  <rect class="on" x="150" y="596" width="230" height="86" rx="6"/>
+  <text class="t" x="166" y="622">Claude API</text>
+  <text class="s" x="166" y="642">Anthropic · SDK oficial</text>
+  <text class="s" x="166" y="660">saída estruturada, cache</text>
+
+  <path class="ld" d="M444,502 V594" marker-end="url(#ms)"/>
+  <rect class="plan" x="410" y="596" width="250" height="86" rx="6"/>
+  <text class="t" x="426" y="622" style="fill:var(--sl)">MuleSoft AI Gateway</text>
+  <text class="s" x="426" y="642">previsto · API no formato OpenAI</text>
+  <text class="s" x="426" y="660">roteia para Claude e outros</text>
+
+  <!-- Depois do PR -->
+  <rect class="bd" x="822" y="24" width="228" height="600" rx="10" style="stroke:var(--mut)"/>
+  <text class="gl" x="838" y="46" style="fill:var(--mut)">Depois do PR</text>
+
+  <path class="ln" d="M790,102 H838" marker-end="url(#ma)"/>
+  <text class="a" x="806" y="94" text-anchor="middle">push</text>
+  <text class="a" x="806" y="120" text-anchor="middle">e PR</text>
+
+  <rect class="ext" x="840" y="64" width="194" height="92" rx="6"/>
+  <text class="t" x="856" y="90">GitHub</text>
+  <text class="s" x="856" y="110">repositório alvo</text>
+  <text class="s" x="856" y="128">branch squad/… e PR</text>
+
+  <path class="ln" d="M937,156 V212" marker-end="url(#ma)"/>
+  <text class="a" x="945" y="188">card em validação</text>
+
+  <rect class="ext" x="840" y="214" width="194" height="92" rx="6"/>
+  <circle cx="866" cy="238" r="8" fill="none" stroke="currentColor" stroke-width="1.4"/>
+  <path d="M854,258 a12,9 0 0 1 24,0" fill="none" stroke="currentColor" stroke-width="1.4"/>
+  <text class="t" x="888" y="244">Revisão humana</text>
+  <text class="s" x="856" y="276">revisa, pede ajuste</text>
+  <text class="s" x="856" y="293">ou aprova o PR</text>
+
+  <path class="ln" d="M937,306 V362" marker-end="url(#ma)"/>
+  <text class="a" x="945" y="338">merge</text>
+
+  <rect class="ext" x="840" y="364" width="194" height="92" rx="6"/>
+  <text class="t" x="856" y="390">Pipeline de CI/CD</text>
+  <text class="s" x="856" y="410">build, testes, análise</text>
+  <text class="s" x="856" y="428">do repositório alvo</text>
+
+  <path class="ln" d="M937,456 V512" marker-end="url(#ma)"/>
+  <text class="a" x="945" y="488">deploy</text>
+
+  <rect class="ext" x="840" y="514" width="194" height="92" rx="6"/>
+  <text class="t" x="856" y="540">Ambientes</text>
+  <text class="s" x="856" y="560">homologação</text>
+  <text class="s" x="856" y="578">e produção</text>
+ </svg>
+ </div>
+ <figcaption>Nível de contêineres do C4. A borda tracejada azul é a plataforma; à direita, o que acontece depois do pull request, já fora dela. Agentes e infraestrutura não se conhecem: se encontram pela injeção de dependência, via <code>IChatClient</code>.</figcaption>
+ <div class="k"><span><i></i>em funcionamento</span><span><i class="r"></i>chamada ao modelo em uso</span><span><i class="d"></i>previsto, ainda não implementado</span></div>
+ </figure>
+ </div>
+</section>
+
+<section class="band panel">
+ <div class="in">
+  <h2>O caminho de um card</h2>
+  <ol class="steps">
+   <li><b>Card na fila</b>O time coloca o card em “Pronto para IA”, com os critérios de aceite na descrição.</li>
+   <li><b>Worker assume</b>O <code>serve</code> consulta o Jira, move o card para “Em desenvolvimento” e clona o repositório numa pasta própria.</li>
+   <li><b>Squad de agentes</b>Requisitos, arquitetura, desenvolvimento e QA. A plataforma roda build e testes, e o revisor dá o parecer.</li>
+   <li><b>Publicação</b>Commit na branch <code>squad/…</code>, push, PR aberto e card em “Aguardando validação”, com o custo da execução.</li>
+   <li class="out"><b>Revisão e merge</b>Uma pessoa revisa o PR. A decisão de aceitar é sempre humana.</li>
+   <li class="out"><b>CI/CD</b>O merge dispara o pipeline do repositório alvo, que testa e publica nos ambientes.</li>
+  </ol>
+ </div>
+</section>
+
+<section class="band">
+ <div class="in">
+  <h2>Por que o provedor é trocável</h2>
+  <div class="cols">
+   <div><h3>Anthropic, hoje</h3><p>O <code>AnthropicProvider</code> usa o SDK oficial, que já entrega um <code>IChatClient</code>. Prompt caching, contingência de recusa e cálculo de custo ficam nessa camada, longe dos agentes.</p></div>
+   <div class="pl"><h3>MuleSoft AI Gateway, previsto</h3><p>Entra como mais um <code>IAiProvider</code>: um <code>OpenAIClient</code> apontado para o endereço do gateway, com <code>client_id</code> e <code>client_secret</code> nos cabeçalhos. Falta confirmar que o gateway aceita <code>response_format</code> com JSON Schema.</p></div>
+   <div><h3>Troca por agente</h3><p>Cada agente declara <code>Provider</code> e <code>Model</code> na configuração. Dá para migrar um agente por vez, sem tocar no código dos agentes nem no workflow.</p></div>
+  </div>
+ </div>
+</section>
+
+<script>
+{
+ const steps=["Requisitos","Arquitetura","Dev","QA","Verificação","Revisão"];
+ const w=72,g=8,x0=286,y=244;
+ const ns="http://www.w3.org/2000/svg",root=document.getElementById("pills");
+ steps.forEach((s,i)=>{
+  const x=x0+i*(w+g);
+  const r=document.createElementNS(ns,"rect");
+  Object.entries({x,y,width:w,height:32,rx:16,class:s==="Verificação"?"box":"pill"}).forEach(([k,v])=>r.setAttribute(k,v));
+  if(s==="Verificação")r.setAttribute("style","stroke-dasharray:3 3");
+  const t=document.createElementNS(ns,"text");
+  Object.entries({x:x+w/2,y:y+20,"text-anchor":"middle",class:"p"}).forEach(([k,v])=>t.setAttribute(k,v));
+  t.textContent=s;
+  root.append(r,t);
+ });
+}
+</script>
+</body>
+</html>

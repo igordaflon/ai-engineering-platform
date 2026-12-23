@@ -1,4 +1,5 @@
 using AIEngineeringPlatform.Agents.Architecture;
+using AIEngineeringPlatform.Agents.Automation;
 using AIEngineeringPlatform.Agents.CodeReviewer;
 using AIEngineeringPlatform.Agents.Developer;
 using AIEngineeringPlatform.Agents.QA;
@@ -24,7 +25,15 @@ public static class AgentsServiceCollectionExtensions
         .AddAgent(AgentIds.Developer, DeveloperAgent.Create)
         .AddAgent(AgentIds.QA, QAAgent.Create)
         .AddAgent(AgentIds.CodeReviewer, CodeReviewerAgent.Create)
-        .AddScoped<FeatureDeliveryService>();
+        .AddScoped<FeatureDeliveryService>()
+        .AddSingleton<SquadAutomationStatus>();
+
+    /// <summary>
+    /// Automação pelo Jira: consome a coluna Automation:ReadyStatus enquanto o host estiver rodando.
+    /// Requer <see cref="AddSoftwareFeatureDelivery"/>.
+    /// </summary>
+    public static IServiceCollection AddSquadAutomation(this IServiceCollection services) =>
+        services.AddHostedService<SquadQueueWorker>();
 
     /// <summary>
     /// Limite de idas e voltas com ferramentas numa mesma etapa. Implementar uma funcionalidade exige ler,

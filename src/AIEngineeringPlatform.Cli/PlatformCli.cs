@@ -318,6 +318,9 @@ internal sealed class PlatformCli(IServiceScopeFactory scopeFactory, IAnsiConsol
                                       de aceite), abre o pull request e move o card para validação
               history                 Lista as execuções mais recentes
               show <nº|id> [--json]   Exibe uma execução; --json mostra entradas e saídas completas
+              serve                   Automação: pega os cards de Automation:ReadyStatus no Jira, um
+                                      por vez, e abre o painel web (Dashboard:Url) com o andamento
+              dashboard               Abre só o painel web, sem automação
             """);
         return exitCode;
     }

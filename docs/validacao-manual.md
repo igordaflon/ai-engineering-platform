@@ -42,8 +42,25 @@ Estes passos fazem alterações reais: criam uma branch e um PR no GitHub, e mov
 
 Ao terminar, feche os PRs e apague as branches de teste no GitHub.
 
+### Painel e automação
+
+O painel não altera nada. Os passos do `serve` movem cards e abrem PRs de verdade, como os anteriores. Antes deles, crie no quadro os status "Pronto para IA", "Em desenvolvimento" e "Falha na IA".
+
+| # | Ação | Resultado esperado |
+|---|---|---|
+| 22 | `... -- dashboard` e abra http://localhost:5080 | "Automação desligada". O aviso de modo de simulação aparece, e o histórico pede para incluir as simuladas |
+| 23 | Marque "Incluir execuções simuladas" | As execuções dos passos anteriores aparecem nos indicadores, no gráfico por dia e no histórico |
+| 24 | Clique numa linha do histórico | Detalhe com as etapas, a duração e o parecer da revisão. A URL ganha `?execucao=<id>` |
+| 25 | Com o painel aberto, em outro terminal, defina `$env:AI__Demo__ResponseDelayMilliseconds = "3000"` e repita o passo 6 | Em "Agora", a execução aparece com as etapas concluídas, a em andamento e as previstas |
+| 26 | Encerre o painel e execute `... -- serve` sem `Automation:Repositories` | "A automação não pode iniciar", com a configuração que falta |
+| 27 | Defina `$env:Automation__Repositories__KAN = "<repo>"` e `$env:Automation__PollIntervalSeconds = "10"`, e execute `... -- serve` | O terminal mostra "Automação iniciada" e o painel mostra "Automação ligada" e a fila vazia |
+| 28 | Mova o card de teste para "Pronto para IA" | Em até 10 s, o card vai para "Em desenvolvimento" e recebe o comentário de início. O painel mostra a execução em "Agora" |
+| 29 | Aguarde o fim | Card em "Aguardando validação" com o PR. No painel, o evento de entrega na atividade e a execução no histórico |
+| 30 | Defina `$env:AI__Demo__FailAgent = "QA"`, reinicie o `serve` e devolva um card para "Pronto para IA" | Card em "Falha na IA", com um comentário que cita a etapa QA e o erro |
+| 31 | Remova a variável anterior, reinicie, devolva o card e pressione Ctrl+C durante a execução | Card de volta em "Pronto para IA", com o comentário de interrupção. A execução aparece como cancelada |
+
 Ao terminar, remova as variáveis:
 
 ```powershell
-Remove-Item Env:Persistence__DatabasePath, Env:Squad__WorkspacesPath, Env:AI__Demo__FailAgent, Env:AI__Demo__ForceChangesRequired, Env:AI__Agents__QA__Provider, Env:Jira__ReviewStatus -ErrorAction SilentlyContinue
+Remove-Item Env:Persistence__DatabasePath, Env:Squad__WorkspacesPath, Env:AI__Demo__FailAgent, Env:AI__Demo__ForceChangesRequired, Env:AI__Agents__QA__Provider, Env:Jira__ReviewStatus, Env:AI__Demo__ResponseDelayMilliseconds, Env:Automation__Repositories__KAN, Env:Automation__PollIntervalSeconds -ErrorAction SilentlyContinue
 ```

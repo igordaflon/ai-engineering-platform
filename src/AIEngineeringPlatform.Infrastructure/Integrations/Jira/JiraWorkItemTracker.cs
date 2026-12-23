@@ -19,45 +19,83 @@ internal sealed class JiraWorkItemTracker(IOptions<JiraOptions> options, ILogger
 {
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(60) };
 
+    private const string WorkItemFields = "summary,description,status";
+
     public async Task<WorkItem> GetAsync(string key, CancellationToken cancellationToken)
     {
         using var document = await SendAsync(
-            HttpMethod.Get, $"rest/api/3/issue/{Uri.EscapeDataString(key)}?fields=summary,description,status", null, key, cancellationToken);
-        var root = document!.RootElement;
-        var fields = root.GetProperty("fields");
-        var canonicalKey = root.GetProperty("key").GetString() ?? key;
+            HttpMethod.Get, $"rest/api/3/issue/{Uri.EscapeDataString(key)}?fields={WorkItemFields}", null, key, cancellationToken);
+        var workItem = ToWorkItem(document!.RootElement, key);
+        logger.LogInformation("Card {Key} lido do Jira, com {Count} critérios de aceite.", workItem.Key, workItem.AcceptanceCriteria.Count);
+        return workItem;
+    }
 
+    public async Task<IReadOnlyList<WorkItem>> SearchByStatusAsync(
+        IReadOnlyCollection<string> projectKeys, string status, int maxResults, CancellationToken cancellationToken)
+    {
+        if (projectKeys.Count == 0)
+        {
+            return [];
+        }
+
+        // Rank é a ordem do quadro: o card do topo da coluna é o primeiro.
+        var jql = $"project in ({string.Join(", ", projectKeys.Select(Quote))}) AND status = {Quote(status)} ORDER BY Rank ASC";
+        using var document = await SendAsync(
+            HttpMethod.Post,
+            "rest/api/3/search/jql",
+            new { jql, maxResults, fields = WorkItemFields.Split(',') },
+            null,
+            cancellationToken);
+
+        return document!.RootElement.GetProperty("issues").EnumerateArray()
+            .Select(issue => ToWorkItem(issue, issue.GetProperty("key").GetString() ?? string.Empty))
+            .ToList();
+    }
+
+    /// <summary>Valor entre aspas na JQL, com as barras e aspas do próprio valor escapadas.</summary>
+    internal static string Quote(string value) =>
+        $"\"{value.Trim().Replace(@"\", @"\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal)}\"";
+
+    private WorkItem ToWorkItem(JsonElement issue, string key)
+    {
+        var fields = issue.GetProperty("fields");
+        var canonicalKey = issue.TryGetProperty("key", out var keyValue) ? keyValue.GetString() ?? key : key;
         var description = fields.TryGetProperty("description", out var adf) ? AdfConverter.ToMarkdown(adf) : string.Empty;
-        var criteria = AcceptanceCriteriaParser.Extract(description);
-        logger.LogInformation("Card {Key} lido do Jira, com {Count} critérios de aceite.", canonicalKey, criteria.Count);
 
         return new WorkItem(
             canonicalKey,
-            fields.GetProperty("summary").GetString() ?? canonicalKey,
+            fields.TryGetProperty("summary", out var summary) ? summary.GetString() ?? canonicalKey : canonicalKey,
             description,
-            criteria,
+            AcceptanceCriteriaParser.Extract(description),
             StatusName(fields),
             $"{BaseUri()}browse/{canonicalKey}");
     }
 
     public async Task EnsureCanMoveToReviewAsync(string key, CancellationToken cancellationToken) =>
-        _ = await FindReviewTransitionAsync(key, cancellationToken);
+        _ = await FindTransitionAsync(key, ReviewStatus(), "Jira:ReviewStatus", cancellationToken);
 
-    public async Task<string> MoveToReviewAsync(string key, CancellationToken cancellationToken)
+    public Task<string> MoveToReviewAsync(string key, CancellationToken cancellationToken) =>
+        MoveToAsync(key, ReviewStatus(), "Jira:ReviewStatus", cancellationToken);
+
+    public async Task<string> MoveToAsync(string key, string status, string setting, CancellationToken cancellationToken)
     {
-        var (transitionId, status) = await FindReviewTransitionAsync(key, cancellationToken);
+        var (transitionId, current) = await FindTransitionAsync(key, status, setting, cancellationToken);
         if (transitionId is null)
         {
-            logger.LogInformation("Card {Key} já está em {Status}.", key, status);
-            return status;
+            logger.LogInformation("Card {Key} já está em {Status}.", key, current);
+            return current;
         }
 
         using var _ = await SendAsync(
             HttpMethod.Post, $"rest/api/3/issue/{Uri.EscapeDataString(key)}/transitions",
             new { transition = new { id = transitionId } }, key, cancellationToken);
-        logger.LogInformation("Card {Key} movido para {Status}.", key, status);
-        return status;
+        logger.LogInformation("Card {Key} movido para {Status}.", key, current);
+        return current;
     }
+
+    private string ReviewStatus() => string.IsNullOrWhiteSpace(options.Value.ReviewStatus)
+        ? throw new IntegrationException("Configure Jira:ReviewStatus com o status para onde o card vai depois do PR.")
+        : options.Value.ReviewStatus;
 
     public async Task AddCommentAsync(string key, WorkItemComment comment, CancellationToken cancellationToken)
     {
@@ -73,11 +111,13 @@ internal sealed class JiraWorkItemTracker(IOptions<JiraOptions> options, ILogger
             new
             {
                 type = "paragraph",
-                content = new object[]
-                {
-                    new { type = "text", text = comment.Text + " " },
-                    new { type = "text", text = comment.LinkText, marks = new object[] { new { type = "link", attrs = new { href = comment.LinkUrl } } } },
-                },
+                content = comment is { LinkText: { Length: > 0 } linkText, LinkUrl: { Length: > 0 } linkUrl }
+                    ? new object[]
+                    {
+                        new { type = "text", text = comment.Text + " " },
+                        new { type = "text", text = linkText, marks = new object[] { new { type = "link", attrs = new { href = linkUrl } } } },
+                    }
+                    : new object[] { new { type = "text", text = comment.Text } },
             },
         };
 
@@ -106,15 +146,11 @@ internal sealed class JiraWorkItemTracker(IOptions<JiraOptions> options, ILogger
         return new { type = "doc", version = 1, content };
     }
 
-    /// <returns>A transição que leva ao status de validação, ou nula quando o card já está nele; e o nome do status.</returns>
-    private async Task<(string? TransitionId, string Status)> FindReviewTransitionAsync(string key, CancellationToken cancellationToken)
+    /// <returns>A transição que leva ao status, ou nula quando o card já está nele; e o nome do status.</returns>
+    /// <param name="setting">Configuração de onde veio o status, citada na mensagem de erro.</param>
+    private async Task<(string? TransitionId, string Status)> FindTransitionAsync(
+        string key, string target, string setting, CancellationToken cancellationToken)
     {
-        var target = options.Value.ReviewStatus;
-        if (string.IsNullOrWhiteSpace(target))
-        {
-            throw new IntegrationException("Configure Jira:ReviewStatus com o status para onde o card vai depois do PR.");
-        }
-
         using (var issue = await SendAsync(
             HttpMethod.Get, $"rest/api/3/issue/{Uri.EscapeDataString(key)}?fields=status", null, key, cancellationToken))
         {
@@ -147,12 +183,12 @@ internal sealed class JiraWorkItemTracker(IOptions<JiraOptions> options, ILogger
         throw new IntegrationException(
             $"O card {key} não pode ir para \"{target}\" a partir do status atual. "
             + $"Status disponíveis: {(available.Count == 0 ? "nenhum" : string.Join(", ", available.Distinct()))}. "
-            + "Ajuste Jira:ReviewStatus ou o fluxo do quadro.");
+            + $"Ajuste {setting} ou o fluxo do quadro.");
     }
 
     /// <returns>O JSON da resposta, ou nulo quando ela não tem corpo (204).</returns>
     private async Task<JsonDocument?> SendAsync(
-        HttpMethod method, string path, object? payload, string key, CancellationToken cancellationToken)
+        HttpMethod method, string path, object? payload, string? key, CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(method, new Uri(BaseUri(), path));
         request.Headers.Authorization = new AuthenticationHeaderValue("Basic", Credentials());
@@ -185,14 +221,19 @@ internal sealed class JiraWorkItemTracker(IOptions<JiraOptions> options, ILogger
         }
     }
 
-    private static string ErrorMessage(HttpStatusCode status, string content, string key) => status switch
+    /// <param name="key">Card da operação. Nulo numa busca.</param>
+    private static string ErrorMessage(HttpStatusCode status, string content, string? key)
     {
-        HttpStatusCode.Unauthorized =>
-            "O Jira recusou as credenciais. Confira JIRA_EMAIL e JIRA_API_TOKEN (token criado em id.atlassian.com, Security, API tokens).",
-        HttpStatusCode.Forbidden => $"O usuário do token não tem permissão para esta operação no card {key}. {Details(content)}".TrimEnd(),
-        HttpStatusCode.NotFound => $"Card {key} não encontrado no Jira, ou o usuário do token não tem acesso a ele.",
-        _ => $"O Jira respondeu {(int)status} ({status}) para o card {key}. {Details(content)}".TrimEnd(),
-    };
+        var subject = key is null ? "a busca de cards" : $"o card {key}";
+        return status switch
+        {
+            HttpStatusCode.Unauthorized =>
+                "O Jira recusou as credenciais. Confira JIRA_EMAIL e JIRA_API_TOKEN (token criado em id.atlassian.com, Security, API tokens).",
+            HttpStatusCode.Forbidden => $"O usuário do token não tem permissão para esta operação em {subject}. {Details(content)}".TrimEnd(),
+            HttpStatusCode.NotFound when key is not null => $"Card {key} não encontrado no Jira, ou o usuário do token não tem acesso a ele.",
+            _ => $"O Jira respondeu {(int)status} ({status}) para {subject}. {Details(content)}".TrimEnd(),
+        };
+    }
 
     /// <summary>Mensagens de erro do Jira: "errorMessages" e os valores de "errors".</summary>
     private static string Details(string content)
