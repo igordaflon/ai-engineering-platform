@@ -3,15 +3,13 @@ using System.Text.RegularExpressions;
 namespace AIEngineeringPlatform.Core.Configuration;
 
 /// <summary>
-/// Automação pelo quadro do Jira (seção "Automation"): o comando serve pega os cards de
-/// <see cref="ReadyStatus"/>, um por vez, e os entrega à squad.
+/// Automação pelo quadro do Jira (seção "Automation"). O card entra pela coluna <see cref="SpecRequestStatus"/>,
+/// que só gera a spec. Nenhuma coluna dispara o desenvolvimento: ele começa pelo painel, depois das assinaturas,
+/// e o quadro só reflete o estado.
 /// </summary>
 public sealed partial class AutomationOptions
 {
     public const string SectionName = "Automation";
-
-    /// <summary>Coluna de onde a squad pega os cards.</summary>
-    public string ReadyStatus { get; set; } = "Pronto para IA";
 
     /// <summary>
     /// Coluna em que a PO ou o Tech Lead colocam o card para gerar a spec. Só gera o rascunho, sem escrever
@@ -67,7 +65,7 @@ public sealed partial class AutomationOptions
 
         foreach (var (name, value) in new[]
         {
-            (nameof(ReadyStatus), ReadyStatus), (nameof(InProgressStatus), InProgressStatus), (nameof(FailureStatus), FailureStatus),
+            (nameof(InProgressStatus), InProgressStatus), (nameof(FailureStatus), FailureStatus),
             (nameof(SpecRequestStatus), SpecRequestStatus), (nameof(SpecInProgressStatus), SpecInProgressStatus),
             (nameof(AwaitingApprovalStatus), AwaitingApprovalStatus), (nameof(ApprovedStatus), ApprovedStatus),
         })

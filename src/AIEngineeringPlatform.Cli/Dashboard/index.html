@@ -361,7 +361,7 @@ function renderRunning(data) {
   for (const run of runs) box.append(runView(run));
   if (!box.childElementCount) {
     box.append(el("p", { class: "empty" }, data.automation.isRunning
-      ? `Nenhuma execução agora. A squad está de olho na coluna "${data.automation.readyStatus}".`
+      ? `Nenhuma execução agora. A squad aguarda ${data.automation.queueLabel}.`
       : "Nenhuma execução em andamento."));
   }
 }
@@ -393,7 +393,7 @@ function runView(run) {
 
 function renderQueue(data) {
   const a = data.automation;
-  $("queueTitle").textContent = a.readyStatus ? `Fila: ${a.readyStatus}` : "Fila";
+  $("queueTitle").textContent = a.queueLabel ? `Fila: ${a.queueLabel}` : "Fila";
   $("queueSub").textContent = a.isRunning
     ? `Projetos ${a.projects.map(p => p.project).join(", ")}. A squad pega o card do topo, um por vez.`
     : (a.notice || "Automação desligada.");

@@ -111,6 +111,7 @@ public enum SpecAuditKind
     SpecApproved,
     DevelopmentStarted,
     ExecutionAttached,
+    DevelopmentRetried,
     AgentFailed,
     Retried,
     Discarded,

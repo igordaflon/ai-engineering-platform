@@ -442,6 +442,38 @@ public sealed class Specification
         Audit(SpecAuditKind.ExecutionAttached, SpecActor.System, $"Execução {executionId} criada.");
     }
 
+    /// <summary>
+    /// Nova tentativa do desenvolvimento com a mesma revisão aprovada, depois de uma execução que falhou. Só o
+    /// Tech Lead que assinou, e só se o conteúdo continuar íntegro. As assinaturas continuam valendo.
+    /// </summary>
+    /// <param name="executionFailed">A execução anterior falhou ou terminou sem PR. Quem chama confere no histórico.</param>
+    public void RetryDevelopment(SpecActor actor, bool executionFailed)
+    {
+        RequireAnyRole(actor, "tentar o desenvolvimento de novo", PlatformRole.TechLead);
+        EnsureStatus(SpecificationStatus.InDevelopment);
+        if (ExecutionId is not { } previous || !executionFailed)
+        {
+            throw new SpecificationRuleException("Só uma execução de desenvolvimento que falhou pode ser tentada de novo.");
+        }
+
+        if (!CurrentRevisionOrThrow.HasIntegrity()
+            || !string.Equals(CurrentRevisionOrThrow.ContentHash, ApprovedHash, StringComparison.Ordinal))
+        {
+            throw new SpecificationRuleException("O conteúdo da revisão não corresponde ao hash assinado.");
+        }
+
+        if (!ValidApprovals.Any(approval => approval.Role == PlatformRole.TechLead && approval.UserId == actor.Id))
+        {
+            throw new SpecificationRuleException("Só o Tech Lead que assinou esta revisão pode tentar o desenvolvimento de novo.");
+        }
+
+        ExecutionId = null;
+        StartedById = actor.Id;
+        StartedByName = actor.Name;
+        StartedAt = DateTimeOffset.UtcNow;
+        Audit(SpecAuditKind.DevelopmentRetried, actor, $"Nova execução de desenvolvimento solicitada; a execução {previous} falhou.");
+    }
+
     public void Retry(SpecActor actor)
     {
         RequireAnyRole(actor, "tentar de novo", PlatformRole.ProductOwner, PlatformRole.TechLead);

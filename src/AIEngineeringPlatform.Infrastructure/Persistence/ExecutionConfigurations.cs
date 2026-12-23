@@ -18,6 +18,8 @@ internal sealed class ExecutionConfiguration : IEntityTypeConfiguration<Executio
         builder.Property(execution => execution.CommitSha).HasMaxLength(64);
         builder.Property(execution => execution.WorkItemKey).HasMaxLength(50);
         builder.Property(execution => execution.PullRequestUrl).HasMaxLength(500);
+        builder.Property(execution => execution.SpecContentHash).HasMaxLength(64);
+        builder.HasIndex(execution => execution.SpecificationId);
         builder.Ignore(execution => execution.IsSimulated);
         builder.Ignore(execution => execution.Duration);
         builder.Ignore(execution => execution.TotalUsage);

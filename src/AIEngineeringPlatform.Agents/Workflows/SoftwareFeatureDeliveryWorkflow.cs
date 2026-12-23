@@ -28,12 +28,15 @@ internal sealed class SoftwareFeatureDeliveryWorkflow(IServiceProvider services)
     /// <summary>
     /// Monta uma instância por execução; os agentes e seus clientes de IA são reutilizados.
     /// Sem repositório, os agentes apenas propõem, e não há verificação nem rodada de correção.
+    /// Com spec aprovada, a primeira etapa é da plataforma: os requisitos vêm da spec, sem o Requirements Agent.
     /// </summary>
-    public Workflow Build(WorkspaceResources? resources)
+    public Workflow Build(WorkspaceResources? resources, ApprovedSpecification? spec = null)
     {
         var tools = resources?.Tools;
-        var requirements = Step<RequirementsResult>(AgentIds.Requirements, AgentIds.Requirements, null,
-            (context, result) => context with { Requirements = result });
+        Executor requirements = spec is null
+            ? Step<RequirementsResult>(AgentIds.Requirements, AgentIds.Requirements, null,
+                (context, result) => context with { Requirements = result })
+            : new SpecificationExecutor(spec);
         var architecture = Step<ArchitectureResult>(AgentIds.Architecture, AgentIds.Architecture, tools?.ReadOnly(),
             (context, result) => context with { Architecture = result });
         var developer = Step<ImplementationResult>(AgentIds.Developer, AgentIds.Developer, tools?.Writer(),

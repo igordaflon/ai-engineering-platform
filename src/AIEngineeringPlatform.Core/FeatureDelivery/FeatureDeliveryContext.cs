@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Text.Json.Serialization;
+using AIEngineeringPlatform.Core.Specifications;
 
 namespace AIEngineeringPlatform.Core.FeatureDelivery;
 
@@ -11,8 +12,10 @@ namespace AIEngineeringPlatform.Core.FeatureDelivery;
 public sealed record FeatureDeliveryContext(
     string OriginalRequest,
     ProjectContext? Project = null,
-    [property: Description("Critérios de aceite do card da demanda, escritos pelo solicitante. Definem quando a demanda está pronta.")]
+    [property: Description("Critérios de aceite da demanda. Com spec aprovada, são os critérios CA-xx dela. Definem quando a demanda está pronta.")]
     IReadOnlyList<string>? AcceptanceCriteria = null,
+    [property: Description("Spec aprovada e assinada pelo time. É a fonte de verdade da demanda: escopo, requisitos e critérios não podem ser alterados.")]
+    SpecDocument? ApprovedSpec = null,
     RequirementsResult? Requirements = null,
     ArchitectureResult? Architecture = null,
     ImplementationResult? Implementation = null,

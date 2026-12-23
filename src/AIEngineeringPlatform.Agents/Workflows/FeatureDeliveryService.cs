@@ -55,18 +55,25 @@ public sealed class FeatureDeliveryService
     }
 
     /// <param name="onAgentChanged">Chamado quando uma etapa inicia e quando termina, já persistida.</param>
+    /// <param name="onStarted">Chamado logo depois de a execução ser gravada, antes de qualquer etapa.</param>
     /// <returns>A execução encerrada. Falhas e cancelamentos são informados pelo status, não por exceção.</returns>
     public async Task<Execution> RunAsync(
         FeatureDeliveryRequest request,
         Action<AgentExecution>? onAgentChanged = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        Func<Execution, Task>? onStarted = null)
     {
-        var execution = Execution.Create(SoftwareFeatureDeliveryWorkflow.Name, request.Request, request.WorkItem?.Key);
+        var execution = Execution.Create(
+            SoftwareFeatureDeliveryWorkflow.Name, request.Request, request.WorkItem?.Key, request.Spec?.SpecificationId, request.Spec?.ContentHash);
         using var scope = _logger.BeginScope("Execution {ExecutionId}", execution.Id);
 
         execution.Start();
         await _repository.AddAsync(execution, CancellationToken.None);
         _logger.LogInformation("Execução {ExecutionId} iniciada.", execution.Id);
+        if (onStarted is not null)
+        {
+            await onStarted(execution);
+        }
 
         string? failure = null;
         var isCompleted = false;
@@ -84,6 +91,7 @@ public sealed class FeatureDeliveryService
 
             if (isCompleted && resources is not null && finalContext is not null)
             {
+                await WriteApprovedSpecAsync(request, resources.Workspace, cancellationToken);
                 await CommitAsync(execution, resources.Workspace, finalContext, cancellationToken);
                 if (request.OpenPullRequest)
                 {
@@ -161,11 +169,15 @@ public sealed class FeatureDeliveryService
         Action<AgentExecution>? onAgentChanged,
         CancellationToken cancellationToken)
     {
-        var criteria = request.WorkItem?.AcceptanceCriteria;
+        // Com spec aprovada, os critérios são os CA-xx dela, e não os do card: o que vale é o que foi assinado.
+        var criteria = request.Spec?.AcceptanceCriteria ?? request.WorkItem?.AcceptanceCriteria;
         var context = new FeatureDeliveryContext(
-            execution.OriginalRequest, project, AcceptanceCriteria: criteria is { Count: > 0 } ? criteria : null);
+            execution.OriginalRequest,
+            project,
+            AcceptanceCriteria: criteria is { Count: > 0 } ? criteria : null,
+            ApprovedSpec: request.Spec?.Document);
         await using var run = await InProcessExecution.RunStreamingAsync(
-            _workflow.Build(resources), context, cancellationToken: cancellationToken);
+            _workflow.Build(resources, request.Spec), context, cancellationToken: cancellationToken);
 
         AgentExecution? current = null;
         string? failure = null;
@@ -215,6 +227,29 @@ public sealed class FeatureDeliveryService
         }
 
         return (failure ?? (finalContext is null ? "O workflow terminou sem produzir a revisão final." : null), finalContext);
+    }
+
+    /// <summary>
+    /// Grava a spec aprovada na branch, ao lado do código. É gravada depois dos agentes e por cima do que eles
+    /// tenham escrito no mesmo caminho: o arquivo é sempre o que foi assinado. Sem alterações dos agentes, nada
+    /// é gravado, para que uma execução que não implementou nada não vire um PR só com a spec.
+    /// </summary>
+    private async Task WriteApprovedSpecAsync(FeatureDeliveryRequest request, RepositoryWorkspace workspace, CancellationToken cancellationToken)
+    {
+        if (request.Spec is not { } spec || request.WorkItem is not { } card)
+        {
+            return;
+        }
+
+        if ((await _workspaceManager.GetChangesAsync(workspace, cancellationToken)).Count == 0)
+        {
+            return;
+        }
+
+        var path = Path.Combine(workspace.RootPath, spec.FilePath(card.Key));
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        await File.WriteAllTextAsync(path, spec.Markdown, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), cancellationToken);
+        _logger.LogInformation("Spec aprovada gravada em {Path}.", spec.FilePath(card.Key));
     }
 
     private async Task CommitAsync(

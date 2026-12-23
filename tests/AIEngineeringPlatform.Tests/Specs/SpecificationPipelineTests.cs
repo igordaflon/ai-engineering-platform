@@ -1,7 +1,9 @@
 using System.Diagnostics;
 using AIEngineeringPlatform.Agents;
 using AIEngineeringPlatform.Agents.Specs;
+using AIEngineeringPlatform.Agents.Workflows;
 using AIEngineeringPlatform.Core.Executions;
+using AIEngineeringPlatform.Core.FeatureDelivery;
 using AIEngineeringPlatform.Core.Specifications;
 using AIEngineeringPlatform.Infrastructure;
 using Microsoft.Extensions.Configuration;
@@ -140,6 +142,67 @@ public sealed class SpecificationPipelineTests : IAsyncLifetime
         Assert.False(string.IsNullOrWhiteSpace(outcome.Specification.FailureMessage));
     }
 
+    /// <summary>
+    /// O caminho do <see cref="Agents.Automation.DevelopmentWorker"/>, sem o PR (que exigiria o GitHub): a spec
+    /// iniciada vai para o workflow, que não chama o Requirements Agent e grava a spec assinada na branch.
+    /// </summary>
+    [Fact]
+    public async Task Started_spec_is_developed_from_the_signed_revision()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var specification = Specification.Create(Card(), Path.Combine(_root, "repo"));
+        specification.RecordDraft(Draft());
+        specification.RecordQuality([], Policy);
+        specification.Approve(PlatformRole.TechLead, "De acordo.", TechLead, Policy);
+        await using (var scope = _services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<ISpecificationRepository>().AddAsync(specification, cancellationToken);
+        }
+
+        await using (var scope = _services.CreateAsyncScope())
+        {
+            var development = scope.ServiceProvider.GetRequiredService<SpecDevelopmentService>();
+            await Assert.ThrowsAsync<SpecificationRuleException>(() => development.StartAsync(specification.Id, Architect, cancellationToken));
+            await development.StartAsync(specification.Id, TechLead, cancellationToken);
+        }
+
+        Execution execution;
+        await using (var scope = _services.CreateAsyncScope())
+        {
+            var specifications = scope.ServiceProvider.GetRequiredService<ISpecificationRepository>();
+            Assert.Equal([specification.Id], await specifications.ListPendingDevelopmentAsync(10, cancellationToken));
+
+            var started = (await specifications.FindAsync(specification.Id, cancellationToken))!;
+            var request = FeatureDeliveryRequest.FromApprovedSpecification(started, started.CurrentRevision!) with { OpenPullRequest = false };
+            execution = await scope.ServiceProvider.GetRequiredService<FeatureDeliveryService>().RunAsync(
+                request,
+                cancellationToken: cancellationToken,
+                onStarted: async created =>
+                {
+                    started.AttachExecution(created.Id);
+                    await specifications.SaveChangesAsync(CancellationToken.None);
+                });
+        }
+
+        Assert.Equal(ExecutionStatus.Completed, execution.Status);
+        Assert.Equal(specification.Id, execution.SpecificationId);
+        Assert.Equal(specification.ApprovedHash, execution.SpecContentHash);
+        Assert.Equal(StepIds.Specification, execution.AgentExecutions[0].AgentId);
+        Assert.DoesNotContain(execution.AgentExecutions, step => step.AgentId == AgentIds.Requirements);
+        Assert.NotNull(execution.CommitSha);
+
+        var specFile = await File.ReadAllTextAsync(Path.Combine(execution.WorkspacePath!, "specs", "KAN-7.md"), cancellationToken);
+        Assert.Contains(specification.ApprovedHash!, specFile, StringComparison.Ordinal);
+        Assert.Contains("specs/KAN-7.md", GitOutput(execution.WorkspacePath!, "show", "--name-only", "--format=", "HEAD"), StringComparison.Ordinal);
+
+        await using (var scope = _services.CreateAsyncScope())
+        {
+            var specifications = scope.ServiceProvider.GetRequiredService<ISpecificationRepository>();
+            Assert.Equal(execution.Id, (await specifications.FindAsync(specification.Id, cancellationToken))!.ExecutionId);
+            Assert.Empty(await specifications.ListPendingDevelopmentAsync(10, cancellationToken));
+        }
+    }
+
     private async Task<SpecStageOutcome> RunStageAsync(Guid id, CancellationToken cancellationToken)
     {
         await using var scope = _services.CreateAsyncScope();
@@ -150,7 +213,9 @@ public sealed class SpecificationPipelineTests : IAsyncLifetime
     private static SpecificationService Service(AsyncServiceScope scope) =>
         scope.ServiceProvider.GetRequiredService<SpecificationService>();
 
-    private static void Git(string directory, params string[] arguments)
+    private static void Git(string directory, params string[] arguments) => GitOutput(directory, arguments);
+
+    private static string GitOutput(string directory, params string[] arguments)
     {
         var start = new ProcessStartInfo("git") { WorkingDirectory = directory, RedirectStandardError = true, RedirectStandardOutput = true };
         foreach (var argument in arguments)
@@ -159,10 +224,14 @@ public sealed class SpecificationPipelineTests : IAsyncLifetime
         }
 
         using var process = Process.Start(start)!;
+        var output = process.StandardOutput.ReadToEnd();
+        var error = process.StandardError.ReadToEnd();
         process.WaitForExit();
         if (process.ExitCode != 0)
         {
-            throw new InvalidOperationException($"git {string.Join(' ', arguments)}: {process.StandardError.ReadToEnd()}");
+            throw new InvalidOperationException($"git {string.Join(' ', arguments)}: {error}");
         }
+
+        return output;
     }
 }

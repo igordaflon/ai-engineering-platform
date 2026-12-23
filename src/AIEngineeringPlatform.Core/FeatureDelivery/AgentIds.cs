@@ -34,6 +34,12 @@ public static class AgentIds
 /// </summary>
 public static class StepIds
 {
+    /// <summary>
+    /// Etapa da plataforma, sem agente: entrega ao workflow os requisitos da spec aprovada, no lugar do
+    /// Requirements Agent. O que foi assinado não é reinterpretado por um modelo.
+    /// </summary>
+    public const string Specification = "Specification";
+
     /// <summary>Etapa da plataforma, sem agente: executa build e testes na cópia de trabalho.</summary>
     public const string Verification = "Verification";
 

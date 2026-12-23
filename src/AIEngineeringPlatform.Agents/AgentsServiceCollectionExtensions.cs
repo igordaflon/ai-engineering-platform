@@ -31,22 +31,19 @@ public static class AgentsServiceCollectionExtensions
         .AddAgent(AgentIds.SpecQuality, SpecAgents.CreateQuality)
         .AddScoped<FeatureDeliveryService>()
         .AddScoped<SpecificationService>()
+        .AddScoped<SpecDevelopmentService>()
         .AddSingleton<SpecWorkItemNotifier>()
+        .AddSingleton<DevelopmentSignal>()
         .AddSingleton<SquadAutomationStatus>();
 
     /// <summary>
-    /// Automação pelo Jira: consome a coluna Automation:ReadyStatus enquanto o host estiver rodando.
-    /// Requer <see cref="AddSoftwareFeatureDelivery"/>.
+    /// Automação completa, enquanto o host estiver rodando: a esteira da spec (coluna Automation:SpecRequestStatus,
+    /// rascunho, clarify e quality) e o desenvolvimento das specs iniciadas no painel. Requer
+    /// <see cref="AddSoftwareFeatureDelivery"/>.
     /// </summary>
-    public static IServiceCollection AddSquadAutomation(this IServiceCollection services) =>
-        services.AddHostedService<SquadQueueWorker>();
-
-    /// <summary>
-    /// Esteira da spec: consome a coluna Automation:SpecRequestStatus e executa rascunho, clarify e quality.
-    /// Requer <see cref="AddSoftwareFeatureDelivery"/>.
-    /// </summary>
-    public static IServiceCollection AddSpecAutomation(this IServiceCollection services) =>
-        services.AddHostedService<SpecWorker>();
+    public static IServiceCollection AddSquadAutomation(this IServiceCollection services) => services
+        .AddHostedService<SpecWorker>()
+        .AddHostedService<DevelopmentWorker>();
 
     /// <summary>
     /// Limite de idas e voltas com ferramentas numa mesma etapa. Implementar uma funcionalidade exige ler,

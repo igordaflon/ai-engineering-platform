@@ -15,6 +15,12 @@ public interface ISpecificationRepository
     /// <summary>Specs em que a vez é de um agente, as mais antigas primeiro.</summary>
     Task<IReadOnlyList<Guid>> ListAwaitingAgentAsync(int limit, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Specs com o desenvolvimento iniciado por um Tech Lead e ainda sem execução, as mais antigas primeiro.
+    /// É a fila do desenvolvimento: fica no banco e sobrevive a um reinício da plataforma.
+    /// </summary>
+    Task<IReadOnlyList<Guid>> ListPendingDevelopmentAsync(int limit, CancellationToken cancellationToken = default);
+
     /// <summary>Specs mais recentes primeiro, sem o conteúdo, para listas.</summary>
     Task<IReadOnlyList<SpecificationSummary>> ListAsync(
         int limit, IReadOnlyCollection<SpecificationStatus>? statuses = null, CancellationToken cancellationToken = default);

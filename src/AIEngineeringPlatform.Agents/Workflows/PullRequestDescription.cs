@@ -45,6 +45,7 @@ internal static class PullRequestDescription
         }
 
         AppendDemand(body, request, context);
+        AppendApprovedSpec(body, request);
         AppendRequirements(body, context.Requirements);
         AppendAcceptanceCriteria(body, context.AcceptanceCriteria);
         AppendChangedFiles(body, context);
@@ -75,6 +76,30 @@ internal static class PullRequestDescription
         {
             body.AppendLine(Inline(context.OriginalRequest)).AppendLine();
         }
+    }
+
+    /// <summary>De onde o código nasceu: a revisão assinada, o hash e quem assinou. A spec completa está na branch.</summary>
+    private static void AppendApprovedSpec(StringBuilder body, FeatureDeliveryRequest request)
+    {
+        if (request.Spec is not { } spec)
+        {
+            return;
+        }
+
+        body.AppendLine("## Spec aprovada");
+        if (request.WorkItem is { } card)
+        {
+            body.AppendLine($"Arquivo: `{spec.FilePath(card.Key)}` · revisão {spec.RevisionNumber} · criticidade {spec.Criticality}").AppendLine();
+        }
+
+        body.AppendLine($"SHA-256: `{spec.ContentHash}`").AppendLine();
+        body.AppendLine("| Papel | Assinado por | Data (UTC) |").AppendLine("|---|---|---|");
+        foreach (var signature in spec.Signatures)
+        {
+            body.AppendLine($"| {signature.Role} | {Inline(signature.UserName).Replace("|", "\\|", StringComparison.Ordinal)} | {signature.SignedAt.UtcDateTime:yyyy-MM-dd HH:mm} |");
+        }
+
+        body.AppendLine();
     }
 
     private static void AppendRequirements(StringBuilder body, RequirementsResult? requirements)

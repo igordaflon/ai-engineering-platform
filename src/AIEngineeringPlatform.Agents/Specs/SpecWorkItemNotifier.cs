@@ -88,6 +88,9 @@ public sealed class SpecWorkItemNotifier(
         SpecificationStatus.Approved =>
             "A spec foi aprovada por todas as assinaturas exigidas. Um Tech Lead que assinou pode iniciar o desenvolvimento no painel.",
         SpecificationStatus.Discarded => "A spec foi descartada no painel.",
+        SpecificationStatus.InDevelopment =>
+            $"{specification.StartedByName} iniciou o desenvolvimento com a revisão {specification.CurrentRevision?.Number} aprovada. "
+            + "A squad recebe a spec assinada, e não o card.",
         _ => null,
     };
 

@@ -34,6 +34,14 @@ internal sealed class SpecificationRepository(PlatformDbContext dbContext) : ISp
             .Select(specification => specification.Id)
             .ToListAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<Guid>> ListPendingDevelopmentAsync(int limit, CancellationToken cancellationToken = default) =>
+        await dbContext.Specifications
+            .Where(specification => specification.Status == SpecificationStatus.InDevelopment && specification.ExecutionId == null)
+            .OrderBy(specification => specification.StartedAt)
+            .Take(limit)
+            .Select(specification => specification.Id)
+            .ToListAsync(cancellationToken);
+
     public async Task<IReadOnlyList<SpecificationSummary>> ListAsync(
         int limit, IReadOnlyCollection<SpecificationStatus>? statuses = null, CancellationToken cancellationToken = default)
     {
