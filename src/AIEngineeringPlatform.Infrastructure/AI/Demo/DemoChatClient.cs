@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using AIEngineeringPlatform.Core.FeatureDelivery;
+using AIEngineeringPlatform.Core.Specifications;
 using Microsoft.Extensions.AI;
 
 namespace AIEngineeringPlatform.Infrastructure.AI.Demo;
@@ -23,7 +24,19 @@ internal sealed class DemoChatClient(string agentId, string model, DemoOptions d
             throw new InvalidOperationException($"Falha simulada no agente {agentId} (AI:Demo:FailAgent).");
         }
 
-        var context = ReadContext(messages);
+        // Os agentes da spec recebem outro contrato de entrada.
+        if (AgentIds.Specification.Contains(agentId))
+        {
+            var specContext = ReadInput<SpecificationContext>(messages);
+            return Respond(agentId switch
+            {
+                AgentIds.SpecWriter => DemoSpecification.Write(specContext),
+                AgentIds.SpecClarifier => DemoSpecification.Clarify(specContext),
+                _ => DemoSpecification.Assess(specContext),
+            });
+        }
+
+        var context = ReadInput<FeatureDeliveryContext>(messages);
 
         // Com repositório, o Developer simulado usa a ferramenta real de escrita, como um modelo faria.
         // Isso exercita a invocação de ferramentas, as regras de caminho e o commit, sem custo.
@@ -84,11 +97,11 @@ internal sealed class DemoChatClient(string agentId, string model, DemoOptions d
         _ => throw new NotSupportedException($"O DemoProvider não simula o agente {agentId}."),
     };
 
-    private static FeatureDeliveryContext ReadContext(IEnumerable<ChatMessage> messages)
+    private static T ReadInput<T>(IEnumerable<ChatMessage> messages)
     {
         var input = messages.LastOrDefault(message => message.Role == ChatRole.User)?.Text
             ?? throw new InvalidOperationException("O DemoProvider não recebeu a mensagem com o contexto.");
-        return JsonSerializer.Deserialize<FeatureDeliveryContext>(input, FeatureDeliveryJson.Options)
+        return JsonSerializer.Deserialize<T>(input, FeatureDeliveryJson.Options)
             ?? throw new InvalidOperationException("O DemoProvider recebeu um contexto vazio.");
     }
 }

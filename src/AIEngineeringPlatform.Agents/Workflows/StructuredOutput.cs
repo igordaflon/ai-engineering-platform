@@ -1,5 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using AIEngineeringPlatform.Core.FeatureDelivery;
+using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
 
 namespace AIEngineeringPlatform.Agents.Workflows;
@@ -32,6 +34,49 @@ internal static class StructuredOutput
         using var document = JsonDocument.Parse(inlined.ToJsonString());
 
         return ChatResponseFormat.ForJsonSchema(document.RootElement.Clone(), json.SchemaName, json.SchemaDescription);
+    }
+
+    /// <summary>
+    /// O texto final da resposta. Num loop com ferramentas, o agente pode escrever comentários entre as chamadas:
+    /// o resultado é a última mensagem do assistente com texto, e não a concatenação de todas.
+    /// </summary>
+    public static string FinalText(AgentResponse response) =>
+        response.Messages.LastOrDefault(item => item.Role == ChatRole.Assistant && !string.IsNullOrWhiteSpace(item.Text))?.Text.Trim()
+        ?? string.Empty;
+
+    /// <summary>Lê o contrato da resposta. Uma resposta fora dele é um erro da etapa, com a causa na mensagem.</summary>
+    /// <param name="stepId">Etapa citada na mensagem de erro.</param>
+    public static T Read<T>(AgentResponse response, string output, string stepId)
+    {
+        if (response.Messages.LastOrDefault()?.Contents.OfType<FunctionCallContent>().Any() == true)
+        {
+            throw new InvalidOperationException(
+                $"O agente da etapa {stepId} atingiu o limite de chamadas de ferramenta sem concluir o trabalho.");
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<T>(StripCodeFence(output), FeatureDeliveryJson.Options)
+                ?? throw new JsonException("Resposta vazia.");
+        }
+        catch (JsonException exception)
+        {
+            throw new InvalidOperationException(
+                $"A resposta da etapa {stepId} não segue o contrato {typeof(T).Name}: {exception.Message}", exception);
+        }
+    }
+
+    /// <summary>Alguns modelos envolvem o JSON em ```json ... ```, mesmo com saída estruturada.</summary>
+    private static string StripCodeFence(string text)
+    {
+        if (!text.StartsWith("```", StringComparison.Ordinal))
+        {
+            return text;
+        }
+
+        var start = text.IndexOf('\n');
+        var end = text.LastIndexOf("```", StringComparison.Ordinal);
+        return start >= 0 && end > start ? text[(start + 1)..end].Trim() : text;
     }
 
     private static JsonNode Inline(JsonNode node, JsonNode root, int depth)

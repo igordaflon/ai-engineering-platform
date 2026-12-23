@@ -29,7 +29,17 @@ public static class InfrastructureServiceCollectionExtensions
         services.Configure<SquadOptions>(configuration.GetSection(SquadOptions.SectionName));
         services.Configure<AutomationOptions>(configuration.GetSection(AutomationOptions.SectionName));
         services.Configure<ApprovalOptions>(configuration.GetSection(ApprovalOptions.SectionName));
-        services.AddSingleton(provider => ApprovalPolicy.FromOptions(provider.GetRequiredService<IOptions<ApprovalOptions>>().Value));
+        services.AddSingleton(provider =>
+        {
+            try
+            {
+                return ApprovalPolicy.FromOptions(provider.GetRequiredService<IOptions<ApprovalOptions>>().Value);
+            }
+            catch (InvalidOperationException exception)
+            {
+                throw new PlatformConfigurationException(exception.Message);
+            }
+        });
         services.AddSingleton<IProjectContextLoader, ProjectContextLoader>();
         services.AddSingleton<IWorkspaceManager, GitWorkspaceManager>();
         services.AddSingleton<ICommandRunner, ShellCommandRunner>();

@@ -4,6 +4,7 @@ using AIEngineeringPlatform.Agents.CodeReviewer;
 using AIEngineeringPlatform.Agents.Developer;
 using AIEngineeringPlatform.Agents.QA;
 using AIEngineeringPlatform.Agents.Requirements;
+using AIEngineeringPlatform.Agents.Specs;
 using AIEngineeringPlatform.Agents.Workflows;
 using AIEngineeringPlatform.Core.FeatureDelivery;
 using Microsoft.Agents.AI;
@@ -25,7 +26,12 @@ public static class AgentsServiceCollectionExtensions
         .AddAgent(AgentIds.Developer, DeveloperAgent.Create)
         .AddAgent(AgentIds.QA, QAAgent.Create)
         .AddAgent(AgentIds.CodeReviewer, CodeReviewerAgent.Create)
+        .AddAgent(AgentIds.SpecWriter, SpecAgents.CreateWriter)
+        .AddAgent(AgentIds.SpecClarifier, SpecAgents.CreateClarifier)
+        .AddAgent(AgentIds.SpecQuality, SpecAgents.CreateQuality)
         .AddScoped<FeatureDeliveryService>()
+        .AddScoped<SpecificationService>()
+        .AddSingleton<SpecWorkItemNotifier>()
         .AddSingleton<SquadAutomationStatus>();
 
     /// <summary>
@@ -34,6 +40,13 @@ public static class AgentsServiceCollectionExtensions
     /// </summary>
     public static IServiceCollection AddSquadAutomation(this IServiceCollection services) =>
         services.AddHostedService<SquadQueueWorker>();
+
+    /// <summary>
+    /// Esteira da spec: consome a coluna Automation:SpecRequestStatus e executa rascunho, clarify e quality.
+    /// Requer <see cref="AddSoftwareFeatureDelivery"/>.
+    /// </summary>
+    public static IServiceCollection AddSpecAutomation(this IServiceCollection services) =>
+        services.AddHostedService<SpecWorker>();
 
     /// <summary>
     /// Limite de idas e voltas com ferramentas numa mesma etapa. Implementar uma funcionalidade exige ler,

@@ -40,45 +40,9 @@ internal sealed class AgentStepExecutor<TResult>(
 
         // Num loop com ferramentas, o agente pode escrever comentários entre as chamadas. O resultado é a
         // última mensagem do assistente com texto, e não a concatenação de todas.
-        var output = FinalText(response) ?? string.Empty;
+        var output = StructuredOutput.FinalText(response);
         await context.AddEventAsync(new AgentRespondedEvent(Id, output, response.Usage), cancellationToken);
 
-        return applyResult(message, ReadResult(response, output));
-    }
-
-    private static string? FinalText(AgentResponse response) =>
-        response.Messages.LastOrDefault(item => item.Role == ChatRole.Assistant && !string.IsNullOrWhiteSpace(item.Text))?.Text.Trim();
-
-    private TResult ReadResult(AgentResponse response, string output)
-    {
-        if (response.Messages.LastOrDefault()?.Contents.OfType<FunctionCallContent>().Any() == true)
-        {
-            throw new InvalidOperationException(
-                $"O agente da etapa {Id} atingiu o limite de chamadas de ferramenta sem concluir o trabalho.");
-        }
-
-        try
-        {
-            return JsonSerializer.Deserialize<TResult>(StripCodeFence(output), FeatureDeliveryJson.Options)
-                ?? throw new JsonException("Resposta vazia.");
-        }
-        catch (JsonException exception)
-        {
-            throw new InvalidOperationException(
-                $"A resposta da etapa {Id} não segue o contrato {typeof(TResult).Name}: {exception.Message}", exception);
-        }
-    }
-
-    /// <summary>Alguns modelos envolvem o JSON em ```json ... ```, mesmo com saída estruturada.</summary>
-    private static string StripCodeFence(string text)
-    {
-        if (!text.StartsWith("```", StringComparison.Ordinal))
-        {
-            return text;
-        }
-
-        var start = text.IndexOf('\n');
-        var end = text.LastIndexOf("```", StringComparison.Ordinal);
-        return start >= 0 && end > start ? text[(start + 1)..end].Trim() : text;
+        return applyResult(message, StructuredOutput.Read<TResult>(response, output, Id));
     }
 }

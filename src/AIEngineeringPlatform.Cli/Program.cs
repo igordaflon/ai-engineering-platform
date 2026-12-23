@@ -52,6 +52,7 @@ static async Task<int> RunServerAsync(bool withAutomation)
     if (withAutomation)
     {
         builder.Services.AddSquadAutomation();
+        builder.Services.AddSpecAutomation();
 
         // No modo servidor, o andamento da fila aparece no terminal.
         builder.Logging.AddFilter("AIEngineeringPlatform.Agents.Automation", LogLevel.Information);

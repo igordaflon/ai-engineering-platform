@@ -406,7 +406,7 @@ public sealed class FeatureDeliveryService
         }
     }
 
-    private static TokenUsage ToTokenUsage(UsageDetails? usage)
+    internal static TokenUsage ToTokenUsage(UsageDetails? usage)
     {
         var extra = usage?.AdditionalCounts;
         return new TokenUsage
