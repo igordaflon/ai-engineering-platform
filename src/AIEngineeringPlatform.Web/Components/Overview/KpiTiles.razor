@@ -1,0 +1,43 @@
+<section class="kpis" aria-label="Indicadores do período">
+    <div class="card kpi hero">
+        <div class="label">Pull requests abertos</div>
+        <div class="value">@Format.Number(Kpis.PullRequests)</div>
+        <div class="note">@(Kpis.DraftPullRequests > 0 ? $"{Format.Number(Kpis.DraftPullRequests)} em rascunho, com ajustes pedidos pela revisão" : "Prontos para a revisão humana")</div>
+    </div>
+    <div class="card kpi">
+        <div class="label">Taxa de conclusão</div>
+        <div class="value">@Format.Percent(Kpis.SuccessRate)</div>
+        <div class="note">@Format.Number(Kpis.Completed) de @Format.Number(Kpis.Completed + Kpis.Failed) execuções@(Kpis.Cancelled > 0 ? $" ({Kpis.Cancelled} canceladas fora da conta)" : "")</div>
+    </div>
+    <div class="card kpi">
+        <div class="label">Aprovadas na 1ª revisão</div>
+        <div class="value">@Format.Percent(Kpis.FirstReviewApprovalRate)</div>
+        <div class="note">@Format.Number(Kpis.FirstReviewApproved) de @Format.Number(Kpis.FirstReviews); @Format.Number(Kpis.CorrectionRounds) precisaram de correção</div>
+    </div>
+    <div class="card kpi">
+        <div class="label">Tempo típico por card</div>
+        <div class="value">@Format.Duration(Kpis.MedianDurationSeconds)</div>
+        <div class="note">Mediana das execuções concluídas, do início ao PR</div>
+    </div>
+    <div class="card kpi">
+        <div class="label">Custo por pull request</div>
+        <div class="value">@Format.Money(Kpis.CostPerPullRequest)</div>
+        <div class="note">@CostNote</div>
+    </div>
+    <div class="card kpi">
+        <div class="label">Custo total</div>
+        <div class="value">@Format.Money(Kpis.TotalCost)</div>
+        <div class="note">@(Kpis.RealExecutions > 0 ? $"{Format.Number(Kpis.RealExecutions)} execuções com IA real" : "Estimativa pela tabela de preços")</div>
+    </div>
+</section>
+
+@code {
+    [Parameter, EditorRequired]
+    public DashboardKpis Kpis { get; set; } = default!;
+
+    private string CostNote => Kpis.RealExecutions == 0
+        ? "Sem execuções com IA real no período"
+        : Kpis.CostedExecutions < Kpis.RealExecutions
+            ? $"Parcial: {Kpis.CostedExecutions} de {Kpis.RealExecutions} execuções têm preço configurado"
+            : "Inclui o custo das execuções com falha";
+}

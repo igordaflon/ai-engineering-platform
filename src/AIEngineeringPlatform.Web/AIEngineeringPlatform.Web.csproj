@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <!-- O mesmo da CLI: os segredos já configurados (chaves de IA, Jira, GitHub) valem para os dois. -->
+    <UserSecretsId>ai-engineering-platform-cli</UserSecretsId>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\AIEngineeringPlatform.Agents\AIEngineeringPlatform.Agents.csproj" />
+    <ProjectReference Include="..\AIEngineeringPlatform.Core\AIEngineeringPlatform.Core.csproj" />
+    <ProjectReference Include="..\AIEngineeringPlatform.Infrastructure\AIEngineeringPlatform.Infrastructure.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.FluentUI.AspNetCore.Components" />
+    <PackageReference Include="Microsoft.Identity.Web" />
+    <!-- Fixa a versão corrigida da dependência transitiva (veja o Directory.Packages.props). -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Perfis de stack lidos em tempo de execução, mantidos na raiz do repositório. -->
+    <None Include="..\..\profiles\*.md" Link="profiles\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="AIEngineeringPlatform.Tests" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,144 @@
+@* Barras empilhadas por desfecho. O desenho usa um viewBox fixo e escala com a largura do cartão. *@
+<div class="card">
+    <h2>Execuções por dia</h2>
+    <p class="sub">Desfecho de cada execução encerrada no período.</p>
+    <ul class="legend" aria-hidden="true">
+        <li><i style="background:var(--good)"></i>Concluídas</li>
+        <li><i style="background:var(--warn)"></i>Canceladas</li>
+        <li><i style="background:var(--crit)"></i>Com falha</li>
+    </ul>
+    @if (Days.Count == 0)
+    {
+        <p class="empty">Nenhuma execução encerrada no período.</p>
+    }
+    else
+    {
+        <div class="chart">
+            <svg viewBox="0 0 @Width @Height" role="img" aria-label="Execuções por dia, por desfecho">
+                <g class="grid">
+                    @foreach (var tick in Ticks)
+                    {
+                        <line x1="@Left" x2="@(Width - Right)" y1="@N(Y(tick))" y2="@N(Y(tick))" />
+                    }
+                </g>
+                @foreach (var tick in Ticks)
+                {
+                    <g><text x="@(Left - 8)" y="@N(Y(tick) + 4)" text-anchor="end">@Format.Number(tick)</text></g>
+                }
+                @for (var i = 0; i < Days.Count; i++)
+                {
+                    var day = Days[i];
+                    var center = Left + Band * i + Band / 2;
+                    var x = center - BarWidth / 2;
+                    var stacked = 0;
+                    var parts = Series.Where(series => series.Value(day) > 0).ToList();
+                    for (var j = 0; j < parts.Count; j++)
+                    {
+                        var value = parts[j].Value(day);
+                        var y0 = Y(stacked);
+                        var y1 = Y(stacked + value);
+                        var height = Math.Max(0, y0 - y1 - (j > 0 ? 2 : 0));
+                        stacked += value;
+                        if (j == parts.Count - 1)
+                        {
+                            <path d="@TopRounded(x, y1, BarWidth, height, 4)" fill="@parts[j].Color" />
+                        }
+                        else
+                        {
+                            <rect x="@N(x)" y="@N(y1)" width="@N(BarWidth)" height="@N(height)" fill="@parts[j].Color" />
+                        }
+                    }
+                    @if (i % LabelEvery == 0 || i == Days.Count - 1)
+                    {
+                        <g><text x="@N(center)" y="@(Height - 6)" text-anchor="middle">@Format.Day(day.Date)</text></g>
+                    }
+                    <rect class="hit" x="@N(Left + Band * i)" y="@Top" width="@N(Band)" height="@PlotHeight" tabindex="0"
+                          aria-label="@Describe(day)"><title>@Describe(day)</title></rect>
+                }
+                <line class="base" x1="@Left" x2="@(Width - Right)" y1="@N(Y(0))" y2="@N(Y(0))" />
+            </svg>
+        </div>
+        <details class="data">
+            <summary>Ver dados</summary>
+            <div class="tablewrap">
+                <table>
+                    <thead><tr><th>Dia</th><th class="num">Concluídas</th><th class="num">Canceladas</th><th class="num">Com falha</th></tr></thead>
+                    <tbody>
+                        @foreach (var day in Days.Where(day => Total(day) > 0))
+                        {
+                            <tr><td>@Format.Day(day.Date)</td><td class="num">@day.Completed</td><td class="num">@day.Cancelled</td><td class="num">@day.Failed</td></tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </details>
+    }
+</div>
+
+@code {
+    private const double Width = 720;
+    private const double Height = 220;
+    private const double Top = 12;
+    private const double Right = 8;
+    private const double Bottom = 26;
+    private const double Left = 32;
+    private const double PlotWidth = Width - Left - Right;
+    private const double PlotHeight = Height - Top - Bottom;
+
+    private static readonly (string Color, Func<DailyOutcome, int> Value)[] Series =
+    [
+        ("var(--good)", day => day.Completed),
+        ("var(--warn)", day => day.Cancelled),
+        ("var(--crit)", day => day.Failed),
+    ];
+
+    [Parameter, EditorRequired]
+    public IReadOnlyList<DailyOutcome> Days { get; set; } = [];
+
+    private int Max => NiceMax(Days.Count == 0 ? 0 : Days.Max(Total));
+
+    private double Band => PlotWidth / Days.Count;
+
+    private double BarWidth => Math.Max(2, Math.Min(24, Band * 0.7));
+
+    private int LabelEvery => (int)Math.Ceiling(Days.Count / Math.Max(1, Math.Floor(PlotWidth / 56)));
+
+    private IEnumerable<int> Ticks => Max <= 5
+        ? Enumerable.Range(0, Max + 1)
+        : new[] { 0, Max / 4.0, Max / 2.0, 3 * Max / 4.0, Max }.Where(tick => tick == Math.Floor(tick)).Select(tick => (int)tick);
+
+    private double Y(int value) => Top + PlotHeight - (double)value / Max * PlotHeight;
+
+    private static int Total(DailyOutcome day) => day.Completed + day.Cancelled + day.Failed;
+
+    private static string Describe(DailyOutcome day) =>
+        $"{Format.Day(day.Date)}: {day.Completed} concluídas, {day.Cancelled} canceladas, {day.Failed} com falha";
+
+    private static int NiceMax(int value)
+    {
+        if (value <= 4)
+        {
+            return Math.Max(1, value);
+        }
+
+        var step = Math.Pow(10, Math.Floor(Math.Log10(value)));
+        foreach (var multiple in new[] { 1, 2, 2.5, 5, 10 })
+        {
+            if (multiple * step >= value)
+            {
+                return (int)Math.Ceiling(multiple * step);
+            }
+        }
+
+        return value;
+    }
+
+    private static string TopRounded(double x, double y, double width, double height, double radius)
+    {
+        var r = Math.Min(radius, Math.Min(height, width / 2));
+        return $"M{N(x)},{N(y + height)}V{N(y + r)}Q{N(x)},{N(y)} {N(x + r)},{N(y)}H{N(x + width - r)}Q{N(x + width)},{N(y)} {N(x + width)},{N(y + r)}V{N(y + height)}Z";
+    }
+
+    /// <summary>Números do SVG sempre com ponto decimal, qualquer que seja a cultura do servidor.</summary>
+    private static string N(double value) => value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+}

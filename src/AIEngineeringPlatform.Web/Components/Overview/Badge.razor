@@ -1,0 +1,10 @@
+<span class="badge @Info.CssClass" title="@(IconOnly ? Info.Text : null)" role="@(IconOnly ? "img" : null)" aria-label="@(IconOnly ? Info.Text : null)">@(IconOnly ? null : Info.Text)</span>
+
+@code {
+    [Parameter, EditorRequired]
+    public BadgeInfo Info { get; set; }
+
+    /// <summary>Só a bolinha colorida, com o texto para leitores de tela.</summary>
+    [Parameter]
+    public bool IconOnly { get; set; }
+}

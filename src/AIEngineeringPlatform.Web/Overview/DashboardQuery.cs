@@ -6,7 +6,7 @@ using AIEngineeringPlatform.Core.FeatureDelivery;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace AIEngineeringPlatform.Cli.Dashboard;
+namespace AIEngineeringPlatform.Web.Overview;
 
 /// <summary>
 /// Monta o que o painel mostra a partir do banco e do estado da automação. Todo número vem de uma execução
@@ -326,7 +326,7 @@ internal sealed class DashboardQuery(
     };
 }
 
-internal sealed record DashboardOverview(
+public sealed record DashboardOverview(
     DateTimeOffset GeneratedAt,
     IReadOnlyList<ProviderView> Providers,
     AutomationSnapshot Automation,
@@ -337,15 +337,15 @@ internal sealed record DashboardOverview(
     IReadOnlyList<ExecutionView> Running,
     IReadOnlyList<ExecutionView> Recent);
 
-internal sealed record ProviderView(string Agent, string Label, string Provider, string Model, bool IsSimulated);
+public sealed record ProviderView(string Agent, string Label, string Provider, string Model, bool IsSimulated);
 
 /// <param name="HiddenSimulated">Execuções simuladas do período que ficaram de fora.</param>
-internal sealed record DashboardFilter(int Days, bool IncludeSimulated, int HiddenSimulated, DateTimeOffset? Since);
+public sealed record DashboardFilter(int Days, bool IncludeSimulated, int HiddenSimulated, DateTimeOffset? Since);
 
 /// <param name="SuccessRate">Concluídas sobre concluídas e com falha. Canceladas ficam de fora.</param>
 /// <param name="FirstReviewApprovalRate">Aprovadas, com ou sem ressalvas, na primeira revisão.</param>
 /// <param name="CostPerPullRequest">Custo de todas as execuções reais do período, inclusive as com falha, por PR aberto.</param>
-internal sealed record DashboardKpis(
+public sealed record DashboardKpis(
     int Finished,
     int Completed,
     int Failed,
@@ -363,13 +363,13 @@ internal sealed record DashboardKpis(
     decimal? CostPerPullRequest,
     double? MedianDurationSeconds);
 
-internal sealed record DailyOutcome(DateOnly Date, int Completed, int Cancelled, int Failed);
+public sealed record DailyOutcome(DateOnly Date, int Completed, int Cancelled, int Failed);
 
-internal sealed record AgentCost(string Agent, string Label, decimal? Cost, long Tokens);
+public sealed record AgentCost(string Agent, string Label, decimal? Cost, long Tokens);
 
 /// <param name="IsStale">Em andamento, mas sem atividade há horas: o processo provavelmente foi encerrado.</param>
 /// <param name="PlannedSteps">Etapas previstas que ainda não começaram, só nas execuções em andamento.</param>
-internal sealed record ExecutionView(
+public sealed record ExecutionView(
     Guid Id,
     string Title,
     string? WorkItemKey,
@@ -393,7 +393,7 @@ internal sealed record ExecutionView(
     IReadOnlyList<string> PlannedSteps,
     ReviewView? Review);
 
-internal sealed record StepView(
+public sealed record StepView(
     string Id,
     string Label,
     ExecutionStatus Status,
@@ -407,6 +407,6 @@ internal sealed record StepView(
     long? Tokens,
     string? ErrorMessage);
 
-internal sealed record ReviewView(ReviewVerdict Verdict, string Summary, IReadOnlyList<FindingView> Findings);
+public sealed record ReviewView(ReviewVerdict Verdict, string Summary, IReadOnlyList<FindingView> Findings);
 
-internal sealed record FindingView(string Id, string Severity, string Category, string Description);
+public sealed record FindingView(string Id, string Severity, string Category, string Description);

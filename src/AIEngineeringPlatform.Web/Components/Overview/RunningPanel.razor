@@ -1,0 +1,93 @@
+<div class="card">
+    <h2>Agora</h2>
+    <p class="sub">Execuções em andamento, etapa por etapa. Atualiza sozinho.</p>
+    @if (Current is { } current && !Data.Running.Any(run => run.WorkItemKey == current.Key))
+    {
+        <div class="run">
+            <div class="runhead">
+                <span class="key">@current.Key</span>
+                <span class="title">@current.Title</span>
+                <span class="meta">Preparando: card movido para "@Data.Automation.InProgressStatus" e repositório sendo clonado · @Format.Ago(current.StartedAt, Data.GeneratedAt)</span>
+            </div>
+        </div>
+    }
+    @foreach (var run in Data.Running)
+    {
+        var running = run.Steps.FirstOrDefault(step => step.Status == ExecutionStatus.Running);
+        <div class="run">
+            <div class="runhead">
+                @if (run.WorkItemKey is not null)
+                {
+                    <span class="key"><CardLink Key="@run.WorkItemKey" Url="@run.WorkItemUrl" /></span>
+                }
+                <a class="title" href="@DetailHref(run.Id)" @onclick="() => OnOpen.InvokeAsync(run.Id)" @onclick:preventDefault="true">@run.Title</a>
+                @if (run.IsSimulated)
+                {
+                    <Badge Info="@(new("Simulada", "b-warn"))" />
+                }
+                <span class="meta">@Meta(run, running)</span>
+            </div>
+            <ol class="steps" aria-label="Etapas">
+                @foreach (var step in run.Steps)
+                {
+                    <li class="step @StepClass(step.Status)">
+                        <span class="ic" aria-hidden="true">@StepIcon(step.Status)</span>
+                        @step.Label <span class="t">@Format.Duration(step.DurationSeconds)</span>
+                    </li>
+                }
+                @foreach (var label in run.PlannedSteps)
+                {
+                    <li class="step todo"><span class="ic" aria-hidden="true"></span>@label</li>
+                }
+            </ol>
+            @if (run.IsStale)
+            {
+                <div class="stale">Sem atividade @Format.Ago(run.LastActivityAt, Data.GeneratedAt): o processo provavelmente foi encerrado no meio da execução.</div>
+            }
+        </div>
+    }
+    @if (Data.Running.Count == 0 && Current is null)
+    {
+        <p class="empty">
+            @(Data.Automation.IsRunning
+                ? $"Nenhuma execução agora. A squad aguarda {Data.Automation.QueueLabel}."
+                : "Nenhuma execução em andamento.")
+        </p>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public DashboardOverview Data { get; set; } = default!;
+
+    [Parameter]
+    public EventCallback<Guid> OnOpen { get; set; }
+
+    private ActiveWorkItem? Current => Data.Automation.Current;
+
+    private static string DetailHref(Guid id) => $"/?execucao={id}";
+
+    private static string Meta(ExecutionView run, StepView? running) => string.Join(" · ", new[]
+    {
+        $"Em execução há {Format.Duration(run.DurationSeconds)}",
+        running is null ? null : $"agora: {running.Label}",
+        run.Cost is null ? null : $"custo até aqui {Format.Money(run.Cost)}",
+    }.OfType<string>());
+
+    private static string StepClass(ExecutionStatus status) => status switch
+    {
+        ExecutionStatus.Completed => "done",
+        ExecutionStatus.Failed => "fail",
+        ExecutionStatus.Cancelled => "cancel",
+        ExecutionStatus.Running => "run",
+        _ => "todo",
+    };
+
+    private static string StepIcon(ExecutionStatus status) => status switch
+    {
+        ExecutionStatus.Completed => "✓",
+        ExecutionStatus.Failed => "✕",
+        ExecutionStatus.Cancelled => "!",
+        _ => "",
+    };
+}

@@ -1,0 +1,20 @@
+@if (Key is null)
+{
+    <span class="mut">—</span>
+}
+else if (Url is null)
+{
+    @Key
+}
+else
+{
+    <a href="@Url" target="_blank" rel="noopener" @onclick:stopPropagation="true">@Key</a>
+}
+
+@code {
+    [Parameter]
+    public string? Key { get; set; }
+
+    [Parameter]
+    public string? Url { get; set; }
+}

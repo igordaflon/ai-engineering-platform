@@ -1,0 +1,20 @@
+@page "/erro"
+@attribute [AllowAnonymous]
+@attribute [ExcludeFromInteractiveRouting]
+@using System.Diagnostics
+
+<PageTitle>Erro · AI Squad</PageTitle>
+<main class="wrap">
+    <section class="card">
+        <h1>Algo deu errado</h1>
+        <p class="sub">O erro foi registrado no log do servidor@(RequestId is null ? "" : $" com o id {RequestId}").</p>
+        <a href="/">Voltar para a visão geral</a>
+    </section>
+</main>
+
+@code {
+    [CascadingParameter]
+    private HttpContext? HttpContext { get; set; }
+
+    private string? RequestId => Activity.Current?.Id ?? HttpContext?.TraceIdentifier;
+}

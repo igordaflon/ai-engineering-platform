@@ -1,0 +1,74 @@
+<section class="card">
+    <h2>Histórico</h2>
+    <p class="sub">As 50 execuções encerradas mais recentes do período. Clique numa linha para ver as etapas.</p>
+    <div class="tablewrap">
+        @if (Rows.Count == 0)
+        {
+            <p class="empty">
+                @(IncludeSimulated
+                    ? "Nenhuma execução encerrada no período."
+                    : "Nenhuma execução com IA real no período. Marque \"Incluir execuções simuladas\" para ver as simuladas.")
+            </p>
+        }
+        else
+        {
+            <table class="hist">
+                <thead>
+                    <tr><th>Card</th><th>Demanda</th><th>Status</th><th>Revisão</th><th>PR</th><th class="num">Duração</th><th class="num">Custo</th><th>Início</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in Rows)
+                    {
+                        <tr tabindex="0" @onclick="() => OnOpen.InvokeAsync(row.Id)" @onkeydown="args => OpenOnEnter(args, row.Id)">
+                            <td class="key"><CardLink Key="@row.WorkItemKey" Url="@row.WorkItemUrl" /></td>
+                            <td class="dem">
+                                <div title="@row.Title">@row.Title</div>
+                                @if (row.IsSimulated)
+                                {
+                                    <Badge Info="@(new("Simulada", "b-warn"))" />
+                                }
+                            </td>
+                            <td><Badge Info="@Format.Status(row.Status)" /></td>
+                            <td>
+                                @if (row.FinalVerdict is { } verdict)
+                                {
+                                    <Badge Info="@Format.Verdict(verdict)" />
+                                }
+                                else
+                                {
+                                    <span class="mut">—</span>
+                                }
+                            </td>
+                            <td>
+                                @if (row.PullRequestUrl is { } url)
+                                {
+                                    <a href="@url" target="_blank" rel="noopener" @onclick:stopPropagation="true">@Format.PullRequest(url, row.PullRequestIsDraft)</a>
+                                }
+                                else
+                                {
+                                    <span class="mut">—</span>
+                                }
+                            </td>
+                            <td class="num">@Format.Duration(row.DurationSeconds)</td>
+                            <td class="num">@(row.IsSimulated ? "—" : Format.Money(row.Cost))</td>
+                            <td class="mut">@Format.DateTime(row.CreatedAt)</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    </div>
+</section>
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<ExecutionView> Rows { get; set; } = [];
+
+    [Parameter]
+    public bool IncludeSimulated { get; set; }
+
+    [Parameter]
+    public EventCallback<Guid> OnOpen { get; set; }
+
+    private Task OpenOnEnter(KeyboardEventArgs args, Guid id) => args.Key == "Enter" ? OnOpen.InvokeAsync(id) : Task.CompletedTask;
+}

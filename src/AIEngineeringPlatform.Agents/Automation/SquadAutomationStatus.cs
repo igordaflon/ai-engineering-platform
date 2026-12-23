@@ -19,7 +19,7 @@ public sealed class SquadAutomationStatus
     private readonly LinkedList<AutomationEvent> _events = new();
     private readonly Dictionary<string, SkippedWorkItem> _skipped = new(StringComparer.OrdinalIgnoreCase);
     private AutomationOptions? _options;
-    private string? _notice = "Automação desligada: o painel foi aberto com o comando dashboard.";
+    private string? _notice = "Automação desligada: Web:EnableAutomation está false.";
     private DateTimeOffset? _lastPollAt;
     private string? _lastError;
     private DateTimeOffset? _lastErrorAt;

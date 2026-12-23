@@ -1,0 +1,49 @@
+@page "/login"
+@attribute [AllowAnonymous]
+@attribute [ExcludeFromInteractiveRouting]
+@inject AuthenticationSettings Settings
+@inject NavigationManager Navigation
+
+<PageTitle>Entrar · AI Squad</PageTitle>
+
+<main class="wrap narrow">
+    <section class="card">
+        <h1 class="page-title">Entrar no painel</h1>
+        <div class="banner sim">
+            Modo de desenvolvimento: escolha uma pessoa fictícia. Só funciona nesta máquina e no ambiente Development.
+            Em produção, o login é pelo Entra ID.
+        </div>
+        <ul class="users">
+            @foreach (var user in DevelopmentUsers.All)
+            {
+                <li>
+                    <form method="post" action="/auth/dev-login" data-enhance="false">
+                        <AntiforgeryToken />
+                        <input type="hidden" name="userId" value="@user.Id" />
+                        <input type="hidden" name="returnUrl" value="@SafeReturnUrl" />
+                        <button type="submit" class="user">
+                            <b>@user.Name</b>
+                            <span class="roles">@string.Join(" · ", user.Roles.Select(Labels.Role))</span>
+                            <span class="mut">@user.Description</span>
+                        </button>
+                    </form>
+                </li>
+            }
+        </ul>
+    </section>
+</main>
+
+@code {
+    [SupplyParameterFromQuery]
+    private string? ReturnUrl { get; set; }
+
+    private string SafeReturnUrl => PlatformAuthentication.LocalOrRoot(ReturnUrl);
+
+    protected override void OnInitialized()
+    {
+        if (Settings.Mode != AuthenticationMode.Development)
+        {
+            Navigation.NavigateTo("/auth/login?returnUrl=" + Uri.EscapeDataString(SafeReturnUrl), forceLoad: true);
+        }
+    }
+}

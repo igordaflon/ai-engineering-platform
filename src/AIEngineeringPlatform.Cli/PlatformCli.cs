@@ -263,12 +263,9 @@ internal sealed class PlatformCli(IServiceScopeFactory scopeFactory, IAnsiConsol
                                       repositório. Nada é enviado: sem PR e sem card.
               history                 Lista as execuções mais recentes
               show <nº|id> [--json]   Exibe uma execução; --json mostra entradas e saídas completas
-              serve                   Automação: gera as specs dos cards de Automation:SpecRequestStatus e
-                                      desenvolve as specs que um Tech Lead aprovou e iniciou no painel
-              dashboard               Abre só o painel web, sem automação
 
-            Execuções reais começam só pelo painel: card → spec → clarify → quality → assinaturas →
-            "Iniciar" por um Tech Lead que assinou.
+            Execuções reais começam só pelo painel web (projeto AIEngineeringPlatform.Web), que também roda a
+            automação: card → spec → clarify → quality → assinaturas → "Iniciar" por um Tech Lead que assinou.
             """);
         return exitCode;
     }

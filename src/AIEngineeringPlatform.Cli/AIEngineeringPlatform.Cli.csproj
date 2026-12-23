@@ -4,10 +4,6 @@
     <UserSecretsId>ai-engineering-platform-cli</UserSecretsId>
   </PropertyGroup>
   <ItemGroup>
-    <!-- Servidor do painel (comandos serve e dashboard). Faz parte do runtime do .NET, sem pacote a mais. -->
-    <FrameworkReference Include="Microsoft.AspNetCore.App" />
-  </ItemGroup>
-  <ItemGroup>
     <ProjectReference Include="..\AIEngineeringPlatform.Agents\AIEngineeringPlatform.Agents.csproj" />
     <ProjectReference Include="..\AIEngineeringPlatform.Core\AIEngineeringPlatform.Core.csproj" />
     <ProjectReference Include="..\AIEngineeringPlatform.Infrastructure\AIEngineeringPlatform.Infrastructure.csproj" />
@@ -21,7 +17,5 @@
     <None Update="appsettings.json" CopyToOutputDirectory="PreserveNewest" />
     <!-- Perfis de stack lidos em tempo de execução, mantidos na raiz do repositório. -->
     <None Include="..\..\profiles\*.md" Link="profiles\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
-    <!-- A página do painel vai dentro do executável. -->
-    <EmbeddedResource Include="Dashboard\index.html" LogicalName="AIEngineeringPlatform.Cli.Dashboard.index.html" />
   </ItemGroup>
 </Project>
